@@ -5,15 +5,18 @@ struct CaseContent: Equatable {
     let name: String
     let charge: Charge
     var approximate: Set<Charge.Part> = []
+    var outside:BudsOut
 
-    init(name: String, charge: Charge, approximate: Set<Charge.Part> = []) {
+    init(name: String, charge: Charge, approximate: Set<Charge.Part> = [],outside:BudsOut = []) {
         self.name = name
         self.charge = charge
         self.approximate = approximate
+        self.outside = outside
     }
 
-    init(_ pair: AccessoryPower.Pair, supplement: Charge? = nil, menu: Charge? = nil) {
+    init(_ pair: AccessoryPower.Pair, supplement: Charge? = nil, menu: Charge? = nil,outside:BudsOut = []) {
         name = pair.name
+        self.outside=outside
         var reading = pair.charge.fillingGaps(from:menu)
         for part in Charge.Part.allCases where reading[part] == nil && supplement?[part] != nil {
             reading[part] = supplement?[part]
@@ -50,6 +53,8 @@ struct CaseCard: View {
             Image(decorative:stillFrame,scale:2).resizable().interpolation(.high).scaledToFit()
         } else if let motion, !reduceMotion {
             MovingCase(motion:motion)
+        } else if let still=CaseSheet.rest(content.outside) {
+            Image(decorative:still,scale:2).resizable().interpolation(.high).scaledToFit()
         } else if let art = Self.artwork {
             Image(nsImage:art).resizable().interpolation(.high).scaledToFit()
         } else {
@@ -58,9 +63,14 @@ struct CaseCard: View {
         }
     }
 
-    private func meter(_ part:Charge.Part, _ label:String, _ symbol:String) -> some View {
+    private func meter(_ part:Charge.Part, _ label:String, _ symbol:String, waiting:BudsOut=[]) -> some View {
         let n = content.charge[part]
-        let charging = n != nil && content.charge.charging.contains(part)
+        let out = (part == .left && content.outside.contains(.left)) ||
+                  (part == .right && content.outside.contains(.right))
+        // A charge report can arrive before the onscreen stem has landed.
+        let returning = (part == .left && waiting.contains(.left)) ||
+                        (part == .right && waiting.contains(.right))
+        let charging = !out && !returning && n != nil && content.charge.charging.contains(part)
         let approx = n != nil && content.approximate.contains(part)
         let description = n.map { (approx ? "Etwa " : "") + "\($0) Prozent" + (charging ? ", wird geladen" : "") } ?? "Nicht verfügbar"
         let color:Color = (n ?? 0) <= 10 ? Color(nsColor:.systemRed) :
@@ -87,7 +97,17 @@ struct CaseCard: View {
             }.frame(height:16)
             Text(label).font(.system(size:11,weight:.medium)).foregroundStyle(secondary)
         }.frame(maxWidth:.infinity)
-         .accessibilityRepresentation { Text(verbatim:"\(label), \(description)") }
+         .accessibilityRepresentation { Text(verbatim:"\(label), \(description)" + (out ? ", außerhalb des Ladecases" : "")) }
+    }
+
+    private func meters(waiting:BudsOut = []) -> some View {
+        HStack(spacing:0) {
+            meter(.left,"Links","airpodpro.left",waiting:waiting)
+            meter(.right,"Rechts","airpodpro.right",waiting:waiting)
+            meter(.chargingCase,"Ladecase",
+                  NSImage(systemSymbolName:"airpodspro.chargingcase.wireless.fill",accessibilityDescription:nil) != nil ?
+                      "airpodspro.chargingcase.wireless.fill" : "airpods.chargingcase.fill")
+        }.padding(.horizontal,21)
     }
 
     var body: some View {
@@ -98,17 +118,17 @@ struct CaseCard: View {
             Text(content.name).font(.system(size:18,weight:.semibold)).tracking(-0.3)
                 .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.82)
                 .frame(width:240,height:26).accessibilityAddTraits(.isHeader)
-            product.frame(width:146,height:146)
+            product.frame(width:292,height:146)
                 .shadow(color:.black.opacity(dark ? 0.32 : 0.14),radius:7,x:0,y:6)
                 .accessibilityHidden(true)
             Spacer(minLength:0)
-            HStack(spacing:0) {
-                meter(.left,"Links","airpodpro.left")
-                meter(.right,"Rechts","airpodpro.right")
-                meter(.chargingCase,"Ladecase",
-                      NSImage(systemSymbolName:"airpodspro.chargingcase.wireless.fill",accessibilityDescription:nil) != nil ?
-                          "airpodspro.chargingcase.wireless.fill" : "airpods.chargingcase.fill")
-            }.padding(.horizontal,21)
+            if let motion, !reduceMotion, !motion.contacts.isEmpty {
+                TimelineView(.explicit([motion.start]+motion.contacts)) { context in
+                    meters(waiting:motion.pose(at:context.date).unseated)
+                }.id(motion.start)
+            } else {
+                meters()
+            }
         }
         .padding(.top,16).padding(.bottom,19)
         .frame(width:Self.size.width,height:Self.size.height)

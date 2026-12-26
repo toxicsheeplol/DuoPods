@@ -1,45 +1,58 @@
-# DuoPods 1.6 bauen und testen
+# Building and testing DuoPods 1.7
 
-Zwei Audioausgänge, zwei Gerätepegel und je drei Akkuanzeigen. Ein grüner Blitz erscheint genau bei den Akkus, für die das System einen Ladevorgang meldet. Die Bedienung ist in der beiliegenden Anleitung beschrieben.
+DuoPods has separate native clients for macOS and Windows. Each client handles two audio outputs, independent volume controls and three battery readings per pair. The [English user guide](Guide.html) explains the German interface. All artwork needed to build the apps is checked in.
 
-## Case-Pop-up
+## Case events
 
-Öffne das Ladecase mit mindestens einem eingesetzten AirPod neben dem Computer. Bei einem erkannten Öffnen zeigt DuoPods eine Karte mit den verfügbaren Akkuständen von links, rechts und Case. Wenn der Deckel als geschlossen gemeldet wird oder du auf × klickst, klappt das Case in 0,6 Sekunden zu. Anschließend sinkt die Karte um acht Punkte auf dem Mac bzw. acht logische Pixel unter Windows und blendet sich in 0,26 Sekunden aus. Während einer laufenden Öffnung richtet sich die Dauer nach der aktuellen Position des Deckels und der Ohrhörer. Öffnest du das Case in dieser Zeit erneut, setzt die Bewegung dort wieder an.
+The pop-up has separate inputs for the hinge, each AirPod’s position and its battery. Each pair can have a card on screen at the same time. The cards leave keyboard focus and the selected audio route alone.
 
-Bleibt die Schließmeldung aus, blendet DuoPods die Karte nach acht Sekunden aus. Der Deckel bleibt dabei offen. Beide Karten reagieren unabhängig voneinander. Neue Akkustände ändern weder die Animation noch den Timer.
+| Input | Response |
+| --- | --- |
+| New opening | Show the pair’s card. Open the lid over 1.5 seconds when both AirPods are seated. |
+| Left or right position changes | Move that AirPod from its current pose. A new gesture can bring the card back after a timeout. |
+| Both positions change | Move both with a three-frame offset. A returning AirPod can reverse before it lands. |
+| Updated levels or charging flags | Update the readouts in place. Keep the current motion and timeout. |
+| Confirmed closure or a click on × | Close the lid while preserving any outside positions, then fade the card down by eight points or logical pixels over 260 ms. |
+| Eight seconds without a new gesture | Fade the card without assuming the lid closed. |
+| Reduced motion | Show the corresponding resting positions immediately. |
 
-- „… → Case-Pop-up anzeigen“ zeigt verfügbare Messwerte. Fehlende Werte erscheinen als Strich. Ein ≈ kennzeichnet ein Bluetooth-Ergebnis in Zehnerschritten.
-- „… → Pop-up beim Öffnen des Cases“ steuert die automatische Erkennung. Die Automatik ist standardmäßig eingeschaltet. Die App speichert die Einstellung unter macOS in `UserDefaults` und unter Windows in `HKCU\Software\DuoPods`.
-- Die App wertet lokal den [Deckelzustand im Bluetooth-Signal](https://mrtz.app/work/poddeck/) und den [Öffnungszähler](https://github.com/furiousMAC/continuity/blob/master/messages/proximity_pairing.md) aus. Im Herstellerfeld ohne Firmen-ID enthält Byte 8 das Schließbit 0x08 und die unteren drei Bits des Zählers. Ohne Hinweis auf einen AirPod im Case wird der Deckelstatus ignoriert. Wiederholungen, ungültige Pakete und unmittelbar nach dem Start empfangene Ausgangswerte lösen keine zusätzliche Karte aus.
-- Die Erkennung setzt ein vom System bereitgestelltes Signal voraus und kann durch den Adapter, das Betriebssystem oder die Firmware eingeschränkt sein. Eine Öffnung oder das Schließen kann unbemerkt bleiben. Am Mac gibt es zusätzlich einen Auslöser über die Stromversorgungsdaten. Er kann die Karte verzögert oder bei einer erneuten Meldung des Cases anzeigen.
-- Die [3D-Animation](Animation/README.md) öffnet und schließt den Deckel und dreht die beiden Ohrhörer beim Öffnen. Bei reduzierter Bewegung erscheint das offene Case als Standbild und die Karte verschwindet ohne Übergang. Beide Plattformen zeichnen den Gerätenamen und die Messwerte separat.
+The manual command **Case-Pop-up anzeigen** uses available measurements. A dash indicates missing data, and ≈ marks a Bluetooth estimate in ten-point steps. **Animation ausprobieren** runs a separate, labeled demonstration with sample values. The demo leaves battery associations and audio routing untouched. The automatic setting **Pop-up beim Öffnen des Cases** defaults to on. It is stored in `UserDefaults` on macOS and `HKCU\Software\DuoPods` on Windows.
 
-## macOS ab 13
+### Bluetooth reports
 
-Apple Command Line Tools mit Swift 5.9 oder neuer und macOS-SDK verwenden. Im entpackten Hauptordner ausführen.
+Both clients read the public fields in Apple proximity messages of type `0x07` and length `0x19`. Offsets below start at the message type, after the two-byte Apple company ID. CoreBluetooth includes that ID in the manufacturer buffer. The Windows watcher provides it separately.
+
+- **Byte 5** encodes earbud status. The sender can switch sides. Decode which AirPod is transmitting before mapping the in-case flags to the left and right slots. The players use a two-bit mask with 1 for left outside, 2 for right outside and 3 for both outside. A stopped charge or a full battery alone cannot trigger a movement. See the [PodDeck field notes](https://mrtz.app/work/poddeck/) and the [proximity status examples](https://docs.btframework.com/bluetooth/.net/html/T_wclBluetooth_wclBluetoothLeAppleProximityPairingFrameData.htm).
+- **Bytes 6 and 7** carry the three levels and charging flags. Values 0 through 10 represent 0% through 100%. A level of 15 is unknown. A bolt requires a reading and a charging flag for the same part. The pop-up hides a bolt while the AirPod is outside or still returning.
+- **Byte 8** carries the closed flag in bit 3 and a three-bit [opening counter](https://github.com/furiousMAC/continuity/blob/master/messages/proximity_pairing.md). Ignore the hinge when the byte is unavailable or the status gives no reliable in-case indication. A report that both AirPods have left the case can still update their positions. The last hinge byte may be stale.
+
+The clients filter malformed, weak and duplicate reports and use the initial samples after launch or resume as a baseline. Each pair has a short-lived position history. Hardware, firmware, range and OS filtering can hide events. A position change requires identifiable observations of the pair. If both AirPods are outside, a subsequent lid closure may be undetectable. See [Rendering and playback](Animation/README.md) for the frame layout and interruption rules.
+
+## macOS 13 and later
+
+Install Apple Command Line Tools with Swift 5.9 or later and the macOS SDK. From the project root, run the build script.
 
 ```sh
 ./build-mac.sh
 ```
 
-Die lokal signierte App für Apple Silicon und Intel liegt in `build/DuoPods.app`. Das Skript erzeugt die Symbole und die Grafik der Kopfhörer mit `Icons.swift` aus `Artwork/AirPodsPro.png`. Der Prompt für das integrierte ImageGen-Werkzeug steht in `Artwork/README.md`. Zum Aktualisieren der Windows-Grafik nach dem Build die Dateien `build/DuoPods.ico` und `build/Earbuds.png` nach `Windows/` kopieren. Die Ansicht folgt dem Erscheinungsbild von macOS. Für eine Veröffentlichung sind eine eigene Signierung und eine Notarisierung nötig.
+The script compiles for Apple silicon and Intel, creates `build/DuoPods.app` and applies an ad hoc signature. It uses [Icons.swift](Icons.swift) and [the source illustration](Artwork/README.md) to generate icons and the mixer artwork. To refresh the Windows graphics after a change, copy `build/DuoPods.ico` and `build/Earbuds.png` into `Windows/`. Public distribution with Developer ID requires separate signing and notarization.
 
-- `macOS/App.swift` verwaltet das Symbol und das ausklappbare Menü.
-- `macOS/Audio.swift` verwendet eine öffentliche Core-Audio-Mehrfachausgabe mit zwei Untergeräten und Driftausgleich auf dem zweiten Gerät. Die App merkt sich die vorherige Standardausgabe. Eine inzwischen manuell gewählte Ausgabe bleibt erhalten. Die App ändert weder die Mikrofonwahl noch die separate Ausgabe für Systemhinweise.
-- `macOS/Mixer.swift` liest die Hardwarepegel aus und schreibt sie auf das jeweilige Einzelgerät. Die optionale IOBluetooth-Funktion versucht eine Verbindung zu bereits gekoppelten Kopfhörern. Eine Bluetooth-Basisverbindung allein garantiert kein aktives Audioprofil.
-- `macOS/Battery.swift` liest die im [Bluetooth-Systembericht](https://halo-mac.com/guides/airpods-battery-mac/) verfügbaren Einzelwerte. Die Zuordnung erfolgt nach Geräteadresse oder eindeutigem Namen. Widersprüchliche oder mehrdeutige Zuordnungen bleiben leer. Der Aufruf erfolgt auf einer Hintergrundwarteschlange mit Zeitlimit und nur bei sichtbarem Menü.
-- `macOS/AccessoryPower.swift` liest den [Ladestatus](https://developer.apple.com/documentation/iokit/kiopsischargingkey) pro Komponente, einschließlich der Einzelwerte in [„Combined Parts“](https://github.com/apple-oss-distributions/IOKitUser/blob/main/ps.subproj/IOPSKeysPrivate.h). Die dafür benötigte [IOKit-Zubehörabfrage](https://github.com/apple-oss-distributions/IOKitUser/blob/main/ps.subproj/IOPowerSourcesPrivate.h) gehört zum privaten Teil von IOKit. DuoPods prüft zur Laufzeit, ob sie verfügbar ist. Fehlt sie, bleiben im Menü die vom Bluetooth-Bericht gelieferten Prozentwerte ohne Blitz verfügbar. Für eine Veröffentlichung im Mac App Store müsste diese private Funktion ersetzt werden.
-- Im geöffneten Menü wird der Ladevorgang etwa alle zwei Sekunden aktualisiert. Der umfassendere Bluetooth-Bericht wird nur für verbundene Ausgänge etwa alle zwölf Sekunden abgefragt. Ein Eintrag ohne Audioverbindung bleibt ausschließlich eine Akkuanzeige. Weder der Ladezustand eines anderen Akkus noch ein hoher Prozentwert gelten als Lademeldung.
-- `macOS/Panel.swift` enthält die deutschsprachige SwiftUI-Oberfläche.
-- `macOS/CaseMonitor.swift` startet bei aktivierter Automatik den [CoreBluetooth-Scan](https://developer.apple.com/documentation/corebluetooth/cbcentralmanager/scanforperipherals(withservices:options:)). Dafür kann macOS beim Start um Bluetooth-Zugriff bitten. Der Scan fordert keine neue Kopplung an. Daneben wertet die App lokale Zubehörmeldungen aus und prüft die kleinen IOKit-Datensätze etwa alle drei Sekunden. Sie ruft dafür keinen vollständigen Systembericht ab. Bei Ruhezustand und beim Abschalten der Automatik endet die Überwachung.
-- `macOS/CaseDetection.swift` verarbeitet Funk- und Systemmeldungen gemeinsam. Für die Zuordnung dienen lokale Gerätekennungen, eindeutige Namen oder mindestens zwei konsistente Akkustände mit nur einem passenden Kandidaten. Letzteres ist eine Schätzung. Eindeutige Gerätenamen erleichtern die Zuordnung. Exakte Systemwerte haben Vorrang. Ein neu gemeldeter Case-Wert oder die Rückkehr beider Einzelwerte bei sichtbarem Ladecase kann die Karte auch ohne Deckelmeldung auslösen.
-- `macOS/CaseMotion.swift`, `macOS/CaseCard.swift` und `macOS/CaseWindows.swift` stellen das Pop-up mit SwiftUI in einem nicht aktivierenden NSPanel dar. VoiceOver kann Bezeichnung, Ladestatus und fehlende Werte einzeln auslesen. Die Karte berücksichtigt die Systemeinstellungen zum Reduzieren von Bewegung und Transparenz.
+- [App.swift](macOS/App.swift) and [Panel.swift](macOS/Panel.swift) manage the menu bar item and the SwiftUI mixer. [Mixer.swift](macOS/Mixer.swift) reads and writes device levels. IOBluetooth can attempt to reconnect paired headphones. A Bluetooth link alone does not guarantee an active audio profile.
+- [Audio.swift](macOS/Audio.swift) creates a Core Audio multi-output device with drift compensation on the second output. It remembers the previous default output and respects a later manual selection. It leaves the microphone and the separate system alert output alone.
+- [Battery.swift](macOS/Battery.swift) reads the Bluetooth system report on a background queue with a timeout. It matches by address or unique name and rejects ambiguous or conflicting matches. The full report runs only with the menu open and connected outputs, roughly every twelve seconds.
+- [AccessoryPower.swift](macOS/AccessoryPower.swift) reads [charging state](https://developer.apple.com/documentation/iokit/kiopsischargingkey) per component, including [Combined Parts](https://github.com/apple-oss-distributions/IOKitUser/blob/main/ps.subproj/IOPSKeysPrivate.h). The [IOKit accessory query](https://github.com/apple-oss-distributions/IOKitUser/blob/main/ps.subproj/IOPowerSourcesPrivate.h) uses a private interface resolved at runtime. If it is unavailable, system report levels can still appear without charging flags. Replace this dependency before targeting the Mac App Store. The menu refreshes power data about every two seconds.
+- [CaseMonitor.swift](macOS/CaseMonitor.swift) runs a [CoreBluetooth scan](https://developer.apple.com/documentation/corebluetooth/cbcentralmanager/scanforperipherals(withservices:options:)) while automatic pop-ups are enabled. The OS may ask for Bluetooth permission. The monitor subscribes to accessory power changes and checks the small IOKit records about every three seconds. It pauses on sleep and stops when disabled.
+- [CaseDetection.swift](macOS/CaseDetection.swift) combines local IDs, unique names and, when needed, at least two consistent levels with only one matching device. The latter is a heuristic. Exact system readings take priority. A newly visible case battery or the return of both earbud readings with a case can trigger the card when Bluetooth lid data is missing. A power refresh cannot establish a new earbud position.
+- [CaseMotion.swift](macOS/CaseMotion.swift), [CaseCard.swift](macOS/CaseCard.swift) and [CaseWindows.swift](macOS/CaseWindows.swift) display up to two nonactivating panels. VoiceOver can read the component, level, charging status and missing values. The view respects reduced motion and reduced transparency.
 
-### Tests
+### Run the Mac tests
+
+Use zsh or bash. The UI, accessibility and hardware checks require a signed-in graphical session.
 
 ```sh
 mkdir -p build
-cp Windows/Earbuds.png Artwork/OpenCase.png Artwork/CaseMotion.png Artwork/CaseClose.png build/
+cp Windows/Earbuds.png Artwork/{OpenCase,CaseMotion,CaseClose,CaseLift,CaseApart,CaseRest}.png build/
 swiftc macOS/{Audio,Battery,AccessoryPower,Mixer,Panel,CaseMotion,CaseCard,CaseDetection,CaseWindows,CaseMonitor}.swift Tests/MacTests.swift -o build/tests
 swiftc macOS/{Audio,Battery,AccessoryPower,Mixer,Panel,CaseMotion,CaseCard,CaseDetection,CaseWindows,CaseMonitor}.swift Tests/Accessibility.swift -o build/ax-test
 swiftc macOS/{Audio,Battery,AccessoryPower,CaseMotion,CaseCard,CaseDetection,CaseWindows,CaseMonitor}.swift Tests/CaseTests.swift -o build/case-test
@@ -53,21 +66,24 @@ cd build
 ./tests --hardware
 ```
 
-Die Shell-Beispiele verwenden zsh oder bash. Der Case-Test prüft alle 126 Bilder, die Übergänge an jeder Einzelposition, die Übereinstimmung der Endbilder, das Teilen der Bilddaten, Meldungen, Deckelwechsel, Reaktivierung, unterschiedliche Quellen und die manuelle Anzeige. `--ui` speist simulierte Bluetooth-Daten in die Erkennung ein, öffnet zwei echte Testfenster und prüft Fokus, Schließen, gleichzeitige Karten, erneutes Öffnen während der Schließbewegung und während des Ausblendens sowie die aktuelle Audioausgabe. `--live` ruft die Karte mit den aktuell vom System gelieferten Werten auf und prüft den Timer über acht Sekunden. Beide Aufrufe ändern keine Kopplung und erteilen keine Berechtigungen. Der Test für Barrierefreiheit prüft die Angaben im Menü und im Pop-up mit Testdaten. Die übrigen Tests umfassen alle 64 Ladekombinationen der beiden Paare, das Abziehen, fehlende oder widersprüchliche Daten, die Zuordnung von Ladecases und verspätete Antworten. Der letzte Aufruf prüft die lokal verfügbaren Ausgänge und eine private Mehrfachausgabe mit einem echten Ausgang. Er setzt keinen Standard und spielt nichts ab. Für einen kurzen Starttest mit automatischem Schließen beim Kompilieren der Mac-App zusätzlich `-D SMOKETEST` setzen.
+The case tests cover the opening and closing endpoints, wide frame crops, shared sheets, all 48 × 48 combinations of left and right lift frames and all four destinations. They also cover sender changes, stale lid bytes, reinsertion, source changes, duplicate reports and two pairs. The UI check feeds simulated data through real panels and checks focus, timing, interruption and audio routing. The live check reads available system data and waits for the timeout. Neither check pairs a new device.
+
+The remaining tests exercise accessible labels, all 64 combinations of charging flags for two pairs, unplugging, missing readings, ambiguous identities and late callbacks. The hardware check creates and removes a private multi-output device with one real output. It leaves the default route in place and plays no audio. Compile with `-D SMOKETEST` for a short launch check that quits automatically.
 
 ## Windows x64
 
-Die portable Windows-App verwendet C++17 und Windows-Systembibliotheken. Zum Bauen mit Zig 0.14.1 im PATH die Datei `Windows/build.cmd` ausführen. Die EXE entsteht im selben Ordner. Alternativ unter einem anderen Betriebssystem mit Zig für das Ziel `x86_64-windows-gnu` kompilieren. Die Ressource `DuoPods.rc` bindet das Symbol, `Earbuds.png`, `../Artwork/OpenCase.png` sowie `../Artwork/CaseMotion.png` und `../Artwork/CaseClose.png` ein. Für die Farben liest DuoPods die Windows-Einstellung für den App-Modus aus.
+The portable app uses C++17 and system libraries. With Zig 0.14.1 on PATH, run `Windows\build.cmd` from the project root in Command Prompt. The output is `Windows\DuoPods.exe`. The same commands can be adapted for cross-compilation to `x86_64-windows-gnu`. [DuoPods.rc](Windows/DuoPods.rc) embeds the icon, earbud art, four motion sheets and two resting images.
 
-- `Windows/DuoPods.cpp` zeichnet das Menü, verwaltet das Infobereichssymbol und beobachtet die aktiven Geräte. Die erste Auswahl muss mit dem Standardausgang von Windows übereinstimmen.
-- `Windows/Audio.hpp` leitet bei aktivem Teilen den Ton anderer Prozesse über WASAPI an das zweite Gerät weiter. Der eigene Prozess ist ausgeschlossen. Ist dieser Modus nicht verfügbar, verwendet die App den Loopback des ersten Geräts. Die Regler bedienen jeweils IAudioEndpointVolume.
-- `Windows/Watcher.hpp` empfängt bei aktiver Automatik auch mit geschlossenem Menü passiv [Bluetooth-LE-Meldungen über WinRT](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/ble-beacon). Bei ausgeschalteter Automatik läuft die Suche nur im sichtbaren Menü mit ausgewähltem Ausgang oder nach manueller Akkuwahl. Die x64-Schnittstellen sind auf die verwendeten Methoden begrenzt, damit der Build ohne C++/WinRT-Projektionen auskommt.
-- `Windows/Battery.hpp` liest nur die öffentlichen [Modell-, Akku- und Ladefelder](https://mrtz.app/work/poddeck/) von Apple-Meldungen des Typs 0x07 mit Länge 0x19. Der Wert 0 bedeutet 0 %, 0xF bedeutet unbekannt. Das obere Halbbyte von Byte 7 liefert die drei Ladebits. Die Zuordnung für links und rechts folgt dem sendenden Ohrhörer. Bei fehlendem Messwert erscheint kein Blitz. Das Signal ist über einen Klick auf die Ringe manuell einem Endpunkt zuzuordnen. Kein automatischer Wechsel auf ein anderes Gerät desselben Modells. Die Zuordnung bleibt im Arbeitsspeicher. Wenn ein Paar ins Case wechselt, kann sein zuletzt zugeordnetes Signal in einer freien Zeile sichtbar bleiben. Eine reine Akkuwahl ohne aktives Audiogerät wird beim Belegen der Zeile verworfen. Ein Wechsel der Bluetooth-Kennung, Geräteauswahl oder ein Neustart kann eine erneute Zuordnung erfordern. Ohne frische Meldung verfallen die Werte nach 30 Sekunden.
-- `Windows/CaseDetection.hpp` bewertet die Aktualität der Meldung und die Zuordnung. Der Empfänger hält bis zu 48 Deckelmeldungen in Reihenfolge vor und fasst Wiederholungen zusammen. Sobald die erste Meldung eintrifft, benachrichtigt er den Fensterthread. So bleibt ein kurzer Wechsel zwischen Schließen und Öffnen auch zwischen zwei Timer-Aufrufen erkennbar. `Windows/CaseMotion.hpp` wählt das Einzelbild anhand der verstrichenen Zeit. `Windows/CasePopup.hpp` zeigt bis zu zwei Fenster mit GDI+ an. Die Fenster übernehmen keinen Tastaturfokus. Die Anzeige folgt der Systemeinstellung für Animationen.
-- Nur eine manuell bestätigte Bluetooth-Kennung erhält den zugeordneten Namen. Bei einem sehr starken, unbestätigten Signal ab −58 dBm muss der Modelltyp für eine Zuordnung bekannt sein oder die AirPods-Familie zu einem aktiven oder [bereits gekoppelten Gerät](https://learn.microsoft.com/en-us/windows/win32/api/bluetoothapis/nf-bluetoothapis-bluetoothfindfirstdevice) passen. Die Karte trägt dann den Zusatz „In der Nähe“. Das kann auch ein fremdes Case sein. Die gespeicherte Zuordnung im Menü bleibt unverändert.
-- `Windows/FrameQueue.hpp` begrenzt den Puffer für die zweite Ausgabe. Die ältesten Daten werden bei einem Überlauf verworfen. Windows übernimmt bei Bedarf die Formatkonvertierung.
+- [DuoPods.cpp](Windows/DuoPods.cpp) manages the notification area icon, device list and mixer. The first pair must be the Windows default output.
+- [Audio.hpp](Windows/Audio.hpp) forwards other processes’ audio to the second device with WASAPI. It excludes the app’s own process and falls back to loopback capture on the first endpoint when process capture is unavailable. Each slider uses IAudioEndpointVolume. [FrameQueue.hpp](Windows/FrameQueue.hpp) bounds the second output buffer and drops the oldest data on overflow. Windows handles format conversion.
+- [Watcher.hpp](Windows/Watcher.hpp) receives [passive Bluetooth LE advertisements](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/ble-beacon) via WinRT. With automatic pop-ups disabled, scans are limited to the visible menu with selected outputs or manual battery selection. The x64 interfaces cover only the methods the app calls.
+- [Battery.hpp](Windows/Battery.hpp) decodes readings. Click the rings to assign a signal to an output. The link lives in memory and never silently switches to another device of the same model. A battery-only row can occupy an unused slot. Restarting, changing outputs or rotating the Bluetooth identifier can require reassignment. Readings expire after 30 seconds.
+- [CaseDetection.hpp](Windows/CaseDetection.hpp) queues up to 48 distinct recent events, preserves their order, and wakes the window thread when the first event arrives. Each card uses the [motion player](Windows/CaseMotion.hpp) and [GDI+ pop-up](Windows/CasePopup.hpp). The windows respect the system animation preference and leave focus with the current app.
+- A manually linked signal can display its assigned name. A strong unconfirmed signal of at least −58 dBm must match a known model or the family of an active or [paired device](https://learn.microsoft.com/en-us/windows/win32/api/bluetoothapis/nf-bluetoothapis-bluetoothfindfirstdevice). The card then says **In der Nähe** (nearby). It could be someone else’s case. That card leaves existing associations unchanged.
 
-Die Puffer-, Case- und Akkutests laufen mit einem C++17-Compiler auf beiden Plattformen. Der Akkutest prüft 131.072 Kombinationen aus den Ladebits, beiden Senderichtungen und den drei Kapazitätswerten sowie Zuordnung und Ablauf der Messwerte.
+### Run the portable C++ tests
+
+These tests run on either platform with a C++17 compiler. The battery suite covers 131,072 combinations of charging flags, transmitter sides and component levels. The position and frame tests exercise interrupted gestures, stale values, ordered reports and buffering.
 
 ```sh
 clang++ -std=c++17 -O2 Tests/Frames.cpp -o frames
@@ -78,15 +94,13 @@ clang++ -std=c++17 -O2 Tests/CaseTests.cpp -o case-test-windows
 ./case-test-windows
 ```
 
-## Prüfung mit zwei realen Paaren
+## Manual checks with two physical pairs
 
-1. Beide einzeln bei niedriger Lautstärke auf Funktion prüfen. Dann beide per Bluetooth verbinden.
-2. Unter Windows Paar 1 als Standard setzen. In der abspielenden Anwendung den Systemstandard verwenden.
-3. In DuoPods die beiden Geräte wählen und gemeinsam hören. Eigene lokale Audiodatei abspielen.
-4. Beide Regler und die Stummschaltungen einzeln prüfen. Eine unterstützte Geste am jeweiligen Kopfhörer ausprobieren. Auch bei längerem Hören auf Versatz achten.
-5. Beide Cases nacheinander öffnen. Unter Windows die Akkuringe anklicken und jedes Signal genau einmal zuordnen. Links, rechts und Case mit den vom Gerät gemeldeten Werten vergleichen. Am Mac bei Bedarf über „…“ aktualisieren. Fehlende Werte müssen einzeln als Strich erscheinen. Unter Windows die Rundung auf Zehnerschritte berücksichtigen.
-6. Einen AirPod ins Case legen und den anderen herausnehmen. Nach dem Wechseln der Seiten und beim Laden des Case prüfen, ob nur die jeweils vom System als ladend gemeldeten Komponenten einen Blitz zeigen. Das Kabel abziehen und die Aktualisierung prüfen.
-7. Bei geschlossenem Menü das erste Case mit eingesetzten AirPods öffnen. Die Karte und die ausbleibende Fokusänderung prüfen. Nach dem Klick auf × darf eine Wiederholung derselben Meldung die Karte nicht erneut öffnen. Das Case schließen und den Deckel bis zum Einrasten beobachten. Erst danach darf die Karte verblassen. Bei einem zweiten Versuch während des Zuklappens gleich wieder öffnen. Die Karte muss sichtbar bleiben. Das zweite Case öffnen und nur das erste schließen. Den Timer für beide Karten einzeln prüfen. Während der Drehung ein Update der Akkus abwarten. Neue Werte dürfen die Bewegung nicht neu starten. Bei reduzierter Bewegung prüfen, dass das offene Case direkt erscheint. Danach die Automatik abschalten, den manuellen Aufruf testen und die Automatik wieder einschalten.
-8. Ein Paar trennen. Prüfen, ob der geteilte Modus endet. Nach dem Wiederverbinden erneut starten und geordnet beenden. Am Mac die Wiederherstellung der vorherigen Ausgabe prüfen.
+1. Test each pair at a low volume, then connect both over Bluetooth. On Windows, set the first pair as the default output. Use the system default in the playback app.
+2. Select both outputs and choose **Gemeinsam hören**. Play a local audio file. Test each slider, mute button and supported on-ear volume gesture. Check for delay and drift over time.
+3. Open one case at a time. On Windows, use the battery rings to assign each signal once. Compare left, right and case levels against the device. Check that unknown values stay blank or use a dash and that estimates are marked.
+4. Take out the left AirPod, then the right. Return them in either order. Repeat with both at once, reverse during a lift and close with one AirPod outside. Verify that only the moving side changes and that an outside AirPod never shows a charging bolt. Check the case bolt separately while connecting and disconnecting power.
+5. Repeat with two cases, keeping another window focused. Dismiss one card with × and check that duplicate reports leave it dismissed. Reopen during a close and during a fade. Battery-only updates should preserve the animation and timer. Confirm that reduced motion shows the correct stills. Disable automatic cards, test the manual commands and re-enable detection.
+6. Disconnect one pair, reconnect and restart sharing. Stop sharing and quit. On macOS, check that the previous output is restored if it is still available and the user has not selected a different one.
 
-Ohne zwei Bluetooth-Ausgänge lässt sich der tatsächliche Höreindruck nicht verifizieren. Die Deckelmeldungen wurden für beide Plattformen simuliert. Auf dem Mac wurde die Karte zusätzlich mit einem echten Systembericht geprüft. Ein Test durch physisches Öffnen des Cases steht aus. Der Windows-Build wurde auf einem Mac erstellt und unter Windows noch nicht gestartet.
+Automated tests simulate Bluetooth gestures. The Mac panels have also been run on Apple silicon with system data. Hardware verification still requires physical lid and earbud gestures, a listening test with two real pairs, and a Windows runtime test. Running x86_64 tests through Rosetta does not cover an Intel Mac with its own Bluetooth hardware.

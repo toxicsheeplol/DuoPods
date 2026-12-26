@@ -47,6 +47,8 @@ final class CaseWindows {
         deinit { timeout?.cancel() }
     }
     private var entries: [Entry] = []
+    private let demoKey = "DuoPods.Preview"
+    private var demoID = UUID()
     private var screen: NSScreen?
     private let reduceMotion: () -> Bool
     init(reduceMotion:@escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }) {
@@ -64,12 +66,18 @@ final class CaseWindows {
         case .present(let key,let content): present(key,content)
         case .refresh(let key,let content):
             if let entry = entries.first(where: { $0.key == key }) { update(entry,content) }
-        case .close(let key): dismiss(key)
+        case .moved(let key,let previous,let content):
+            present(key,content,movingFrom:previous)
+        case .close(let key,let outside): dismiss(key,outside:outside)
         }
     }
 
     private func update(_ entry:Entry,_ content:CaseContent) {
         guard entry.phase == .visible, entry.content != content else {return}
+        if entry.content.outside != content.outside {
+            present(entry.key,content,movingFrom:entry.content.outside)
+            return
+        }
         entry.content = content
         redraw(entry)
     }
@@ -116,11 +124,15 @@ final class CaseWindows {
             }
         }
     }
-    func present(_ key:String,_ content:CaseContent, duration:TimeInterval = CaseDetection.duration) {
+    func present(_ key:String,_ content:CaseContent, duration:TimeInterval = CaseDetection.duration,
+                 movingFrom:BudsOut? = nil) {
         let entry: Entry
         let old=entries.first(where: { $0.key == key })
-        let interrupted=old?.motion?.target == .closing ? old?.motion?.pose(at:Date()) : nil
-        let motion=CaseMotion(reduce:reduce,from:interrupted)
+        let continuing=movingFrom != nil || old?.motion?.target == .closing
+        let interrupted=continuing ? old?.motion?.pose(at:Date()) : nil
+        let previous=interrupted ?? movingFrom.map(CasePose.rest)
+        let motion=CaseMotion(reduce:reduce,target:movingFrom == nil ? .opening : .lift,
+                              from:previous,outside:content.outside)
         if let old {
             entry = old
             let resuming=entry.phase != .visible
@@ -132,7 +144,9 @@ final class CaseWindows {
             redraw(entry)
             if resuming {layout()}
         } else {
-            if entries.count >= 2 {dismiss(entries[0].key,animated:false)}
+            if entries.count >= 2 {
+                dismiss(entries.first(where:{$0.key == demoKey})?.key ?? entries[0].key,animated:false)
+            }
             if entries.isEmpty {
                 screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
             }
@@ -162,15 +176,17 @@ final class CaseWindows {
         DispatchQueue.main.asyncAfter(deadline:.now()+duration,execute:timeout)
     }
 
-    func dismiss(_ key:String, animated:Bool = true) {
+    func dismiss(_ key:String, animated:Bool = true,outside:BudsOut? = nil) {
         guard let entry=entries.first(where:{ $0.key == key }) else {return}
         if !animated || reduce {remove(entry);return}
         guard entry.phase == .visible else {return}
         entry.revision += 1
         entry.timeout?.cancel()
         entry.panel.ignoresMouseEvents=true
-        let previous=entry.motion?.pose(at:Date())
-        guard let motion=CaseMotion(reduce:reduce,target:.closing,from:previous) else {
+        let previous=entry.motion?.pose(at:Date()) ?? CasePose.rest(entry.content.outside)
+        if let outside {entry.content.outside=outside}
+        guard let motion=CaseMotion(reduce:reduce,target:.closing,from:previous,
+                                    outside:entry.content.outside) else {
             fade(entry)
             return
         }
@@ -209,6 +225,30 @@ final class CaseWindows {
         let ids = Set(cards.map { $0.0 })
         for entry in entries where !ids.contains(entry.key) { dismiss(entry.key,animated:false) }
         for (key,content) in cards {present(key,content)}
+    }
+    // Sample data stays in the explicitly labelled demo. It never reaches
+    // the Bluetooth history, the mixer or the live battery preview.
+    func demonstrate() {
+        let run=UUID()
+        demoID=run
+        let key=demoKey
+        dismiss(key,animated:false)
+        func example(_ outside:BudsOut)->CaseContent {
+            CaseContent(name:"AirPods Pro · Vorschau",
+                        charge:Charge(left:94,right:88,chargingCase:73,charging:[.left,.right]),
+                        outside:outside)
+        }
+        present(key,example([]))
+        guard let entry=entries.first(where:{$0.key == key}) else {return}
+        let changes:[(Double,BudsOut?)] = [(1.8,.left),(3.0,.both),(4.5,[]),(6.0,nil)]
+        for (delay,outside) in changes {
+            DispatchQueue.main.asyncAfter(deadline:.now()+delay) { [weak self,weak entry] in
+                guard let self,let entry,self.demoID == run,entry.phase == .visible,
+                      self.entries.contains(where:{$0===entry}) else {return}
+                if let outside {self.update(entry,example(outside))}
+                else {self.dismiss(key)}
+            }
+        }
     }
     func hideAll() {
         for entry in entries {

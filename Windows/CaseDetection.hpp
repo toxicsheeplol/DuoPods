@@ -10,14 +10,31 @@ inline int lidMessage(const uint8_t* b,size_t n) {
     return b[8]&15;
 }
 
-enum class Action {none,show,refresh,close};
+// Charging can end with both pods still docked. Resolve the transmitter
+// and its peer from the position byte, independent of charging or level.
+inline int budsOut(const uint8_t* b,size_t n) {
+    if(!b || n<27 || b[0]!=7 || b[1]!=25 || b[2]!=1 || !model(b[3]) ||
+       b[4]!=0x20 || b[5]==255) return -1;
+    const int status=b[5], sender=(status&0x20)?1:2;
+    if(status&4) return 0;
+    if(status&0x40) return 3-sender;
+    if(status&0x10) return sender;
+    switch(status&15) {
+        case 2:return sender;
+        case 1:case 3:case 9:case 10:case 11:return 3;
+        default:return -1;
+    }
+}
+
+enum class Action {none,show,refresh,move,close};
 constexpr uint64_t cardDuration=8000;
 
 // Use the very same freshness and proximity rules for automatic cards and
 // the explicit preview. An unassigned address can only get a generic label.
 template<class PairedFamily>
-std::wstring openCaseTitle(const Signal& item,const Links& links,uint64_t now,PairedFamily pairedFamily) {
-    if(!item.address || !model(item.kind) || item.lid<0 || item.lid>=8 ||
+std::wstring openCaseTitle(const Signal& item,const Links& links,uint64_t now,PairedFamily pairedFamily,
+                           bool allowPositionOnly=false) {
+    if(!item.address || !model(item.kind) || (item.lid<0 && (!allowPositionOnly || item.outside<0)) || item.lid>=8 ||
         item.strength>=0 || !item.charge.any() || item.time>now || now-item.time>2500) return {};
     const auto assigned=links.confirmedName(item);
     if(!assigned.empty()) return item.strength>=-74?assigned:std::wstring();
@@ -32,12 +49,12 @@ class LidInbox {
     Signals pending;
 public:
     bool put(const Signal& value) {
-        if(value.lid<0 || value.lid>15 || !value.address || !model(value.kind) ||
+        if((value.lid<0 && value.outside<0) || value.outside>3 || value.lid>15 || !value.address || !model(value.kind) ||
             (value.lid<8 && !value.charge.any())) return false;
         for(auto it=pending.rbegin();it!=pending.rend();++it) {
             if(it->address!=value.address || it->kind!=value.kind) continue;
             if(it->time>=value.time) return false;
-            if(it->lid!=value.lid) break;
+            if(it->lid!=value.lid || it->outside!=value.outside) break;
             *it=value;
             return false;
         }
@@ -58,14 +75,15 @@ class LidHistory {
         uint64_t address=0;
         uint8_t kind=0;
         int previous=-1;
+        int outside=-1;
         uint64_t observed=0, shown=0;
     };
     std::vector<Entry> recent;
     uint64_t enabledAt=0;
 public:
     void reset(uint64_t now) {recent.clear();enabledAt=now;}
-    Action receive(const Signal& item,uint64_t now) {
-        if(item.lid<0 || item.lid>15 || !item.address || !model(item.kind) ||
+    Action receive(const Signal& item,uint64_t now,int* from=nullptr) {
+        if((item.lid<0 && item.outside<0) || item.outside>3 || item.lid>15 || !item.address || !model(item.kind) ||
             item.time<enabledAt || now<item.time || now-item.time>2500) return Action::none;
         recent.erase(std::remove_if(recent.begin(),recent.end(),
             [&](const Entry& e){return now>=e.observed && now-e.observed>90000;}),recent.end());
@@ -82,13 +100,21 @@ public:
         hit->observed=item.time;
         if(item.lid>=8) {
             hit->previous=item.lid;
+            hit->outside=item.outside;
             return prior>=8?Action::none:Action::close;
         }
-        if(!item.charge.any()) return Action::none;
-        hit->previous=item.lid;
+        if(!item.charge.any() || (prior>=8 && item.lid<0)) return Action::none;
+        const int before=hit->outside;
+        if(item.outside>=0) hit->outside=item.outside;
+        if(item.lid>=0) hit->previous=item.lid;
+        if(prior<8 && before>=0 && hit->outside!=before && item.time-enabledAt>=1200) {
+            if(from) *from=before;
+            hit->shown=item.time;
+            return Action::move;
+        }
         // First samples after launch or resume are baselines, not events.
         // A second packet must never extend the life of an existing card.
-        if(prior!=item.lid && item.time-enabledAt>=1200 &&
+        if(item.lid>=0 && prior!=item.lid && item.time-enabledAt>=1200 &&
             (prior>=8 || hit->shown==0 || item.time-hit->shown>650)) {
             hit->shown=item.time;
             return Action::show;

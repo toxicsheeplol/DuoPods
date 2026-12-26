@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Mit DuoPods spielt dein Mac oder Windows-PC denselben Ton auf zwei Paar AirPods. Mit zwei Lautstärkereglern, einzelnen Akkuständen und animiertem Case-Pop-up.">
+  <meta property="og:title" content="DuoPods für Mac und Windows">
+  <meta property="og:description" content="Gemeinsam hören mit zwei Paar AirPods und zwei Lautstärkereglern.">
+  <meta property="og:image" content="https://toxicsheeplol.github.io/DuoPods/assets/duopods.png">
+  <meta property="og:image:alt" content="Beide AirPods neben dem geöffneten Ladecase mit drei Akkuringen.">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:url" content="https://toxicsheeplol.github.io/DuoPods/de.html">
+  <title>DuoPods · Zwei Paar AirPods an Mac und PC</title>
+  <link rel="alternate" hreflang="en" href="https://toxicsheeplol.github.io/DuoPods/">
+  <link rel="alternate" hreflang="de" href="https://toxicsheeplol.github.io/DuoPods/de.html">
+  <link rel="icon" href="assets/icon.png">
+  <link rel="stylesheet" href="style.css?v=1.7">
+  <script defer src="motion.js?v=1.7"></script>
+</head>
+<body>
+  <a class="skip" href="#downloads">Zu den Downloads</a>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="#start"><img src="assets/icon.png" width="48" height="48" alt="">DuoPods</a>
+      <nav aria-label="Hauptmenü">
+        <a href="#einrichten">Einrichten</a>
+        <a href="#fragen">FAQ</a>
+        <a class="repo" href="https://github.com/toxicsheeplol/DuoPods">GitHub <svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9"/></svg></a>
+        <a class="lang" href="index.html" lang="en" hreflang="en" aria-label="English">EN</a>
+      </nav>
+    </div>
+  </header>
+  <main id="start">
+    <section class="intro">
+      <div class="wrap hero">
+        <div class="copy">
+          <h1>Ein Ton.<br><span>Zwei Paare.</span></h1>
+          <p>Hört mit zwei Paar AirPods gleichzeitig am Mac oder Windows-PC. Die Lautstärke regelt ihr für jedes Paar einzeln.</p>
+          <div class="actions" id="downloads">
+            <a class="button mac" href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.0/DuoPods-Mac.zip">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.2" y="4.3" width="17.6" height="12.5" rx="1.7"/><path d="M1.5 19.1h21"/></svg>Für Mac laden
+            </a>
+            <a class="button win" href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.0/DuoPods.exe">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 2h9.2v9.2H2zm10.8 0H22v9.2h-9.2zM2 12.8h9.2V22H2zm10.8 0H22V22h-9.2z"/></svg>Für Windows laden
+            </a>
+          </div>
+          <p class="meta">Version 1.7 <span>·</span> macOS 13+ <span>·</span> Windows 10/11 (x64)</p>
+          <a class="details-link" href="#installation">Hinweise zur Installation und Signatur <span aria-hidden="true">↓</span></a>
+        </div>
+        <figure aria-label="Vorschau des Case-Pop-ups mit Beispielwerten">
+          <div class="halo" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="preview">
+            <img class="rest" src="assets/case-closed.webp" width="300" height="300" alt="">
+            <div class="popup" id="case-card">
+              <strong class="name">AirPods Pro von Alex</strong>
+              <button type="button" class="close" aria-label="Vorschau schließen" hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.65" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button>
+              <div class="product" aria-hidden="true">
+                <img id="still" src="assets/case.png" alt="" width="300" height="300">
+                <img id="poses" src="assets/case-rest.webp" alt="" width="600" height="900" hidden>
+                <canvas id="clip" width="600" height="300" hidden></canvas>
+              </div>
+              <div class="meters">
+                <button class="pod" type="button" data-side="1" disabled>
+                  <span class="meter" style="--level:94%"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M6.4 4c-3 1-3.6 5-2.2 7.3 1.2 2 3.8 2.8 6.5 3l2.2 9a2 2 0 0 0 3.9-1L15 14c2-.6 2.9-2 2.8-4.1-.3-4.4-6.1-7.9-11.4-5.9Zm-1 3.6c.4-.8 2-1.6 3.9-1.2.9.2.8 1.6-.1 1.6-1.1-.1-1.9.2-2.5.7-.8.5-1.8-.2-1.3-1.1ZM19 8.8c1.8-.1 3.4 0 4 2 .7 2.1-1.4 3.4-4.7 2.9.9-1.7 1.2-3.5.7-4.9Z"/></svg></span>
+                  <b>94 %<svg class="bolt" viewBox="0 0 16 22" role="img" aria-label="lädt"><path d="M11 0 1 11q-1 1.6 1 1.6h4L4 22l11-12.5q.7-1.2-1-1.2h-5z"/></svg></b><small>Links</small>
+                </button>
+                <button class="pod" type="button" data-side="2" disabled>
+                  <span class="meter" style="--level:88%"><svg viewBox="0 0 28 28" aria-hidden="true" style="transform:scaleX(-1)"><path d="M6.4 4c-3 1-3.6 5-2.2 7.3 1.2 2 3.8 2.8 6.5 3l2.2 9a2 2 0 0 0 3.9-1L15 14c2-.6 2.9-2 2.8-4.1-.3-4.4-6.1-7.9-11.4-5.9Zm-1 3.6c.4-.8 2-1.6 3.9-1.2.9.2.8 1.6-.1 1.6-1.1-.1-1.9.2-2.5.7-.8.5-1.8-.2-1.3-1.1ZM19 8.8c1.8-.1 3.4 0 4 2 .7 2.1-1.4 3.4-4.7 2.9.9-1.7 1.2-3.5.7-4.9Z"/></svg></span>
+                  <b>88 %<svg class="bolt" viewBox="0 0 16 22" role="img" aria-label="lädt"><path d="M11 0 1 11q-1 1.6 1 1.6h4L4 22l11-12.5q.7-1.2-1-1.2h-5z"/></svg></b><small>Rechts</small>
+                </button>
+                <div>
+                  <span class="meter" style="--level:73%"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3 11c0-3.5 2-5.5 5.3-5.5h11.4c3.5 0 5.3 2 5.3 5.5H3Zm0 1.5h22V17a5.6 5.6 0 0 1-5.6 5.6H8.6A5.6 5.6 0 0 1 3 17v-4.5ZM14 14a1 1 0 1 0 .01 2A1 1 0 0 0 14 14Z"/></svg></span>
+                  <b>73 %</b><small>Ladecase</small>
+                </div>
+              </div>
+            </div>
+          </div>
+          <figcaption>
+            <button type="button" class="lift" aria-controls="case-card" hidden>
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="M10 12V2.5m-4 4 4-4 4 4M3 11v3.5a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3V11"/></svg>
+              <span>Herausnehmen</span>
+            </button>
+            <button type="button" class="replay" aria-controls="case-card" aria-expanded="true" hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="M4 7l6 6 6-6"/></svg><span>Case schließen</span></button>
+            <span class="no-js">Pop-up mit Beispielwerten</span>
+            <span class="hint" hidden>Tippe auf einen Akkuring, um einen AirPod zu bewegen.</span>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+    <section class="wrap setup" id="einrichten">
+      <picture><source media="(prefers-color-scheme:dark)" srcset="assets/menu-dark.png"><img src="assets/menu-light.png" alt="Mac-Menü mit zwei Lautstärkereglern und sechs Akkuständen" loading="lazy" width="764" height="1062"></picture>
+      <div>
+        <h2>Gemeinsam hören<br>in drei Schritten.</h2>
+        <ol>
+          <li><h3>Beide Paare verbinden</h3><p>Verbinde die AirPods in den Bluetooth-Einstellungen. Wähle unter Windows das erste Paar als Standardausgabe.</p></li>
+          <li><h3>DuoPods öffnen</h3><p>Klicke auf das Symbol in der Mac-Menüleiste oder im Windows-Infobereich. Wähle beide Paare aus und prüfe die Lautstärken.</p></li>
+          <li><h3>„Gemeinsam hören“ wählen</h3><p>Starte deine Musik oder deinen Film. Die beiden Regler bleiben im Menü erreichbar. Beim Öffnen des Cases siehst du die einzelnen Akkustände.</p></li>
+        </ol>
+      </div>
+    </section>
+    <section id="fragen" class="questions">
+      <div class="narrow">
+        <h2>Häufige Fragen</h2>
+        <details id="installation"><summary>Was muss ich beim Installieren beachten?</summary>
+          <p><strong>Mac</strong> · Entpacke die ZIP-Datei und öffne DuoPods.app. Die App für Apple Silicon und Intel ist lokal signiert und nicht von Apple notarisiert. macOS kann das Öffnen blockieren. Für die automatische Deckelerkennung benötigt DuoPods Bluetooth-Zugriff.</p>
+          <p><strong>Windows</strong> · DuoPods.exe ist eine portable, unsignierte Anwendung für Windows 10 ab Version 1809 und Windows 11 auf x64. Windows kann eine Warnung anzeigen. Der Windows-Build wurde auf einem Mac erstellt. Ein Laufzeittest auf Windows steht noch aus.</p>
+          <p>Unter <a href="https://github.com/toxicsheeplol/DuoPods/releases/tag/v1.7.0">Version 1.7 auf GitHub</a> findest du die Downloads, Prüfsummen und die englische Anleitung.</p>
+        </details>
+        <details><summary>Wann öffnet und schließt sich das Pop-up?</summary>
+          <p>Öffne das Ladecase mit mindestens einem eingesetzten AirPod neben dem Computer. Sobald DuoPods die Öffnung erkennt, erscheint die Karte. Die beiden AirPods und das Case haben eigene Akkuringe. Ein grüner Blitz kennzeichnet einen Ladevorgang. Ein Strich steht für einen fehlenden Wert, ≈ für eine Näherung.</p>
+          <p>Beim Herausnehmen schwebt der jeweilige AirPod neben das Case. Setzt du ihn wieder ein, gleitet er in seine Mulde zurück. Über „… → Animation ausprobieren“ siehst du ein Beispiel. In der Vorschau oben kannst du auf den linken oder rechten Akkuring tippen.</p>
+          <p>Wenn DuoPods das Zuklappen erkennt oder du auf × klickst, schließt sich zuerst der Deckel. Anschließend blendet sich die Karte sanft aus. Öffnest du das Case gleich wieder, kehrt die Bewegung um. Ohne Schließsignal blendet DuoPods die Karte nach acht Sekunden aus.</p>
+          <p>Die Positions- und Deckelmeldungen hängen von Modell, System und Bluetooth-Adapter ab. Sind beide AirPods draußen, fehlt häufig das Deckelsignal. Die Erkennung wurde mit simulierten Meldungen geprüft. Unter Windows ordnest du die Signale über die Akkuringe zu. „In der Nähe“ kann auch ein fremdes Case sein.</p>
+        </details>
+        <details><summary>Kann ich die Animation ausschalten?</summary>
+          <p>Aktiviere auf dem Mac „Bewegung reduzieren“ oder deaktiviere unter Windows die Animationseffekte. Die Karte erscheint und verschwindet dann ohne Animation. Über „…“ kannst du die Automatik ausschalten und die Karte jederzeit manuell aufrufen.</p>
+        </details>
+        <details><summary>Funktioniert das mit jedem Bluetooth-Adapter?</summary>
+          <p>Beide Paare müssen gleichzeitig als Audioausgänge verfügbar sein. Prüfe das vor dem Start in den Toneinstellungen. Der Ton kann bei einem Paar leicht verzögert ankommen. Bei manchen Treibern beeinflussen sich die Lautstärkeregler gegenseitig. Manche geschützten Inhalte lassen sich unter Windows nicht weiterleiten. Ein gemeinsamer Hörtest mit zwei physischen Paaren steht aus.</p>
+        </details>
+        <details><summary>Wo verarbeitet DuoPods den Ton?</summary>
+          <p>DuoPods verarbeitet Ton und Akkumeldungen lokal auf deinem Computer. Die App speichert keine Tonaufnahmen. Für die Nutzung brauchst du kein Konto.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap"><span>DuoPods ist ein unabhängiges Projekt ohne Verbindung zu Apple.</span><a href="https://github.com/toxicsheeplol/DuoPods">Quellcode auf GitHub ↗</a></footer>
+</body>
+</html>

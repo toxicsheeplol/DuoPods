@@ -6,14 +6,14 @@
 <key>CFBundleIdentifier</key><string>de.duopods.app</string>
 <key>CFBundleExecutable</key><string>DuoPods</string>
 <key>CFBundleIconFile</key><string>DuoPods.icns</string>
-<key>CFBundleShortVersionString</key><string>1.6</string>
-<key>CFBundleVersion</key><string>7</string>
+<key>CFBundleShortVersionString</key><string>1.7</string>
+<key>CFBundleVersion</key><string>8</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleDevelopmentRegion</key><string>de</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
 <key>LSMultipleInstancesProhibited</key><true/>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSBluetoothAlwaysUsageDescription</key><string>DuoPods erkennt, wenn du dein AirPods-Case öffnest und schließt, zeigt die Akkustände und verbindet auf Wunsch deine Kopfhörer.</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>DuoPods erkennt, wenn du das Case öffnest oder AirPods herausnimmst und einsetzt, zeigt die Akkustände und verbindet auf Wunsch deine Kopfhörer.</string>
 <key>NSBluetoothPeripheralUsageDescription</key><string>DuoPods verbindet die von dir ausgewählten Kopfhörer.</string>
 </dict></plist>

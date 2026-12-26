@@ -16,8 +16,9 @@ import SwiftUI
         precondition(!closed.open && closed.counter == 1)
         let next = CaseSignal.decode(sample(0x44,levels:0x98,power:0xd7,lid:0x32))!
         precondition(next.charge == Charge(left:90,right:80,chargingCase:70,charging:[.right,.chargingCase]))
-        precondition(CaseSignal.decode(sample(0x0b)) == nil)
-        precondition(CaseSignal.decode(sample(lid:0xff)) == nil)
+        precondition(CaseSignal.decode(sample(0x0b))?.hasLid == false)
+        precondition(CaseSignal.decode(sample(lid:0xff))?.hasLid == false)
+        precondition(CaseSignal.decode(sample(0xff)) == nil && CaseSignal.decode(sample(0)) == nil)
         precondition(CaseSignal.decode(sample(levels:0xff,power:0xff)) == nil)
         for size in 0..<29 {precondition(CaseSignal.decode(sample().prefix(size)) == nil)}
         for i in [0,1,2,3,4,5,6] {
@@ -89,6 +90,99 @@ import SwiftUI
         precondition(accept(closed,111.1) == .close("a"))
         precondition(accept(next,111.2) == .present("a",CaseContent(a)))
         print("Case lid messages, wake baseline, repeated signals, two cases, level updates and ambiguity OK")
+    }
+
+    static func positionTests() {
+        let cases:[(BudsOut,[UInt8])]=[
+            ([],[0x55,0x75,0x44,0x64]),(.left,[0x31,0x33,0x51,0x53,0x22]),
+            (.right,[0x11,0x13,0x71,0x73,0x02]),(.both,[0x01,0x03,0x0b,0x21,0x23,0x2b])]
+        for (expected,values) in cases {
+            for value in values {
+                for power:UInt8 in [0x07,0x17,0x27,0x37,0x77,0xff] {
+                    let msg=CaseSignal.decode(sample(value,power:power,lid:0x39))!
+                    precondition(msg.outside==expected)
+                    if expected == .both {precondition(!msg.open && !msg.hasLid)}
+                }
+            }
+        }
+        var detector=CaseDetection(now:0)
+        let token=UUID()
+        _=detector.system([a,b],now:0.1)
+        func send(_ status:UInt8,_ time:Double,_ lid:UInt8=0x31)->CaseEvent? {
+            detector.radio(CaseSignal.decode(sample(status,lid:lid))!,token:token,name:a.name,
+                           strength:-42,pairedNames:[],now:time)
+        }
+        func card(_ outside:BudsOut)->CaseContent {CaseContent(a,outside:outside)}
+        precondition(send(0x75,2) == .present("a",card([])))
+        precondition(send(0x51,2.1) == .moved("a",[],card(.left)))
+        precondition(send(0x31,2.2) == .refresh("a",card(.left)))
+        precondition(send(0x0b,2.3,0x39) == .moved("a",.left,card(.both)))
+        precondition(send(0x21,2.4,0xff) == .refresh("a",card(.both)))
+        precondition(detector.preview([a],fallback:[],now:2.5).first?.1.outside == .both)
+        precondition(send(0x71,2.6) == .moved("a",.both,card(.right)))
+        precondition(send(0x75,2.7) == .moved("a",.right,card([])))
+        precondition(send(0x55,12)==nil)
+        precondition(send(0x11,13) == .moved("a",[],card(.right)))
+        precondition(send(0x71,13.1,0x39) == .close("a"))
+        precondition(send(0x0b,13.2,0x39)==nil)
+        precondition(send(0x71,13.3,0x32) == .present("a",card(.right)))
+        precondition(send(0x55,13.4,0x3a) == .close("a",outside:[]))
+        var baseline=CaseDetection(now:0)
+        _=baseline.system([a],now:0.1)
+        let outside=CaseSignal.decode(sample(0x23,lid:0x39))!
+        for t in [1.5,2,3] {
+            precondition(baseline.radio(outside,token:token,name:a.name,strength:-40,pairedNames:[],now:t)==nil)
+        }
+        let update = AccessoryPower.Pair(id:a.id,name:a.name,charge:Charge(left:93,right:88,chargingCase:73),
+                                         address:nil,product:a.product)
+        let expected = CaseContent(update,outside:.both)
+        precondition(baseline.system([update],now:12) == [.refresh("a",expected)])
+        precondition(baseline.preview([update],fallback:[],now:13).first?.1 == expected)
+        precondition(baseline.preview([update],fallback:[],now:94).first?.1.outside == [])
+        print("Independent placement, transmitter changes, stale lid bytes, reinsertion and duplicate handling OK")
+    }
+
+    static func liftTests() {
+        for l in 0...47 {
+            for r in 0...47 {
+                let pose=CasePose(left:l,right:r)
+                for outside:BudsOut in [[],.left,.right,.both] {
+                    let path=CasePose.route(to:.lift,from:pose,outside:outside)
+                    precondition(path.first==pose && path.last==CasePose.rest(outside) && path.count<=51)
+                    for (a,b) in zip(path,path.dropFirst()) {
+                        precondition(abs(a.left-b.left)<=1 && abs(a.right-b.right)<=1)
+                    }
+                    let fold=CasePose.route(to:.closing,from:pose,outside:outside)
+                    precondition(fold.last==CasePose(.closing,35,outside:outside))
+                    precondition(fold.filter{$0.clip == .closing}.allSatisfy{$0.held==outside})
+                }
+            }
+        }
+        let shared=CaseSheet.shared(.lift)!
+        let other=CaseSheet.shared(.apart)!
+        let both=CaseMotion(reduce:false,target:.lift,from:.rest(.both))!
+        precondition(both.contacts == [both.dates[47],both.dates[50]])
+        precondition(both.contacts.map {both.pose(at:$0).unseated} == [.left,[]])
+        let interrupted=CaseMotion(reduce:false,target:.closing,from:CasePose(left:10,right:32))!
+        precondition(interrupted.contacts.map {interrupted.pose(at:$0).unseated} == [.right,[]])
+        for outside:BudsOut in [[],.left,.right,.both] {
+            let lift=CaseMotion(reduce:false,target:.lift,from:.rest([]),outside:outside)!
+            precondition(lift.contacts.isEmpty)
+            precondition(lift.sheet === shared)
+            let close=CaseMotion(reduce:false,target:.closing,from:.rest(outside),outside:outside)!
+            precondition(close.duration==0.6)
+            if outside.contains(.left) {precondition(close.sheet===other)}
+            if !outside.isEmpty {precondition(CaseSheet.rest(outside)?.width==600)}
+            for date in close.dates {
+                let image=close.image(at:date)
+                precondition(image.width==(outside.isEmpty ? 300 : 600) && image.height==300)
+                let pose=close.pose(at:date)
+                let opened=CasePose.route(to:.opening,from:pose,outside:outside)
+                precondition(opened.allSatisfy{$0.held==outside})
+            }
+        }
+        precondition(CaseMotion(reduce:true,target:.lift,outside:.left)==nil)
+        print("Every pair of lift frames, all four destinations, interrupted gestures and wide frame crops OK")
     }
 
     static func motionTests() {
@@ -210,6 +304,9 @@ import SwiftUI
         let quiet=CaseWindows(reduceMotion:{true})
         quiet.present("a",one)
         precondition(quiet.activeMotions[0]==nil)
+        let left=CaseContent(a,outside:.left)
+        quiet.handle(.moved("a",[],left))
+        precondition(quiet.activeMotions[0]==nil && quiet.activeCards==[left])
         quiet.handle(.close("a"))
         precondition(quiet.count==0)
         if motion != nil {
@@ -250,7 +347,35 @@ import SwiftUI
             RunLoop.main.run(until:Date().addingTimeInterval(0.9))
             precondition(windows.activeCards == [one] && HAL.current == route)
             windows.hideAll()
+            windows.handle(.moved("a",[],left))
+            windows.handle(.moved("b",[],CaseContent(b,outside:.right)))
+            let firstLift=windows.activeMotions[0]!
+            precondition(firstLift.target == .lift && firstLift.sheet === windows.activeMotions[1]?.sheet)
+            RunLoop.main.run(until:Date().addingTimeInterval(0.35))
+            let pos=firstLift.pose(at:Date())
+            windows.handle(.moved("a",.left,one))
+            let resume=windows.activeMotions[0]!.frames[0]
+            precondition(abs(pos.left-resume.left)<=2 && resume.left>0 && resume.right==0)
+            let back=windows.activeMotions[0]!
+            windows.handle(.refresh("a",one))
+            precondition(windows.activeMotions[0] === back)
+            RunLoop.main.run(until:Date().addingTimeInterval(0.97))
+            precondition(windows.activeMotions.allSatisfy{$0==nil})
+            windows.handle(.close("b"))
+            precondition(windows.activeMotions[1]?.frames.last?.held == .right)
+            windows.handle(.moved("a",[],CaseContent(a,outside:.both)))
+            RunLoop.main.run(until:Date().addingTimeInterval(0.18))
+            windows.handle(.close("a",outside:.left))
+            precondition(windows.activeMotions[0]?.frames.last?.held == .left)
+            RunLoop.main.run(until:Date().addingTimeInterval(1.55))
+            precondition(windows.count == 0 && HAL.current == route)
         }
+        windows.demonstrate()
+        RunLoop.main.run(until:Date().addingTimeInterval(2.23))
+        precondition(windows.activeCards.first?.outside == .left)
+        windows.hideAll()
+        RunLoop.main.run(until:Date().addingTimeInterval(1.05))
+        precondition(windows.count == 0 && HAL.current == route)
         print("Two independent cards, focus, manual dismissal, timeout and unchanged audio OK")
     }
     // Exercise the same entry point as the manual menu item. No BLE scan or
@@ -280,7 +405,9 @@ import SwiftUI
 
     @MainActor static func main() {
         signalTests()
+        positionTests()
         motionTests()
+        liftTests()
         if CommandLine.arguments.contains("--ui") { runUI() }
         if CommandLine.arguments.contains("--live") { livePreview() }
     }

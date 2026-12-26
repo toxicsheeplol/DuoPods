@@ -15,14 +15,18 @@ from math import sin, cos, pi, radians, sqrt, copysign
 args = argparse.ArgumentParser()
 args.add_argument("--out", type=Path, default=Path("frames"))
 args.add_argument("--frames", type=int, nargs="+")
-args.add_argument("--closing", action="store_true", help="Render the separate 36-frame close.")
+sequence = args.add_mutually_exclusive_group()
+sequence.add_argument("--closing", action="store_true", help="Render the separate 36-frame close.")
+sequence.add_argument("--lift", action="store_true", help="Lift each bud out of its socket over 48 frames.")
+sequence.add_argument("--apart", action="store_true", help="Close the empty case with both buds outside.")
 args.add_argument("--samples", type=int, default=48)
 args.add_argument("--size", type=int, default=600)
 args.add_argument("--metal", action="store_true")
 args.add_argument("--skip", action="store_true")
 args.add_argument("--scene", action="store_true")
 opt = args.parse_args(sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else sys.argv[1:])
-length = 36 if opt.closing else 90
+wide = opt.lift or opt.apart
+length = 48 if opt.lift else 36 if opt.closing or opt.apart else 90
 if opt.frames is None: opt.frames = range(length)
 if any(n < 0 or n >= length for n in opt.frames):
     args.error(f"Choose frames between 0 and {length-1}")
@@ -31,7 +35,8 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
 sc.render.engine = 'CYCLES'
 sc.render.resolution_percentage = 100
-sc.render.resolution_x = sc.render.resolution_y = opt.size
+sc.render.resolution_y = opt.size
+sc.render.resolution_x = opt.size * (2 if wide else 1)
 sc.render.image_settings.file_format = 'PNG'
 sc.render.image_settings.color_mode = 'RGBA'
 sc.render.image_settings.color_depth = '8'
@@ -273,9 +278,29 @@ def opening(parent,name,center,normal_axis,half,rad,tilt,mat,lip,grill=False):
                 dots.extend([point(u+.008*cos(k*pi/3),w+.008*sin(k*pi/3),.015) for k in range(6)])
         surface("Mesh weave",dots,facets,[glint],parent,closed=False)
 
+def stem(parent):
+    # An oval stem with a continuous curved foot, a flush touch strip and
+    # a recessed microphone. These details come into view during extraction.
+    rings=[(-.41,.006,0),(-.49,.18,0),(-.6,.274,0),(-.715,.302,0),(-.86,.308,0),
+           (-1.0,.307,0),(-1.90,.296,0),(-2.20,.292,0),(-2.26,.291,0),
+           (-2.276,.289,0),(-2.284,.289,1),(-2.303,.288,1),(-2.346,.284,1),
+           (-2.388,.261,1),(-2.413,.232,1),(-2.421,.176,1),(-2.421,.127,0),
+           (-2.414,.108,0),(-2.402,.097,2),(-2.402,.002,2)]
+    vertices=[]; faces=[]; parts=[]
+    for i,(z,r,m) in enumerate(rings):
+        for j in range(64):
+            a=2*pi*j/64
+            vertices.append((-.446+r*cos(a),.001+1.06*r*sin(a),z))
+            if not i: continue
+            k=i*64+j; q=i*64+(j+1)%64
+            faces.append((k-64,q-64,q,k)); parts.append(m)
+    surface("Polished stem and contacts",vertices,faces,[pearl,silver,black],parent,parts)
+    ellipsoid("Touch sensor",(-.446,-.302,-1.47),(.092,.014,.389),resin,parent)
+    ellipsoid("Stem vent",(-.446,-.306,-2.066),(.072,.011,.036),sensor,parent)
+
 pods=[]
 for side in (-1,1):
-    pivot=node("Left" if side<0 else "Right",rig)
+    pivot=node("Left" if side<0 else "Right",None if wide else rig)
     body=node("Local bud",pivot)
     body.scale.x=-side
     head=node("Tipped housing",body)
@@ -286,8 +311,10 @@ for side in (-1,1):
     opening(head,"Upper vent",.021,.76,.226,.122,.11,vent,black,True)
     opening(head,"Infrared sensor",-.39,-.337,.054,.052,.334,sensor,black)
     ellipsoid("Stem transition",(-.402,.022,-.404),(.467,.481,.686),pearl,body,(0,-.08,0))
-    rounded("Stem",(-.446,.001,-1.421),(.298,.31,1.008),.29,pearl,body)
-    rounded("Charging contacts",(-.446,.001,-2.28),(.294,.306,.141),.112,silver,body)
+    if wide: stem(body)
+    else:
+        rounded("Stem",(-.446,.001,-1.421),(.298,.31,1.008),.29,pearl,body)
+        rounded("Charging contacts",(-.446,.001,-2.28),(.294,.306,.141),.112,silver,body)
     pods.append((side,pivot))
 
 def ease(t,start,end):
@@ -310,8 +337,29 @@ def opening(frame):
         p.location=(sign*(1.545+lift*.059),-.018-.033*lift,.427+.50*lift)
         p.rotation_euler=(radians(-1.5*lift),radians(sign*-3.2*lift),radians(sign*(5-30*twist)))
 
-def pose(frame):
-    if not opt.closing:
+def extraction(frame):
+    # Separate pivots and a fixed camera let either half play or reverse
+    # independently. The stems tip toward the viewer to clear the front lip
+    # before the pods travel outwards, then gently settle beside the case.
+    if not frame: return
+    t = frame / 47
+    rise = ease(t,0,.344)
+    side = ease(t,.32,.852)
+    settle = ease(t,.805,1)
+    lean = ease(t,.25,.443)
+    turn = ease(t,.153,.326) - ease(t,.377,.57)
+    glide = ease(t,.39,.887)
+    for sign,p in pods:
+        x = 1.545 + .081*rise + .395*turn + 3.143*side - .091*settle
+        y = -.018 + .135*rise + .246*turn - 1.46*ease(t,.345,.58) + .98*glide
+        z = .427 + 1.558*rise - .121*turn - 1.718*glide + .090*settle
+        p.location = (sign*x,y,z)
+        p.rotation_euler = (radians(-48*lean+45*glide),
+                            radians(sign*(50.5*turn-5*rise-16*side+5*settle)),
+                            radians(sign*(5-37*ease(t,.079,.62)+16*glide-2*settle)))
+
+def hinge(frame):
+    if not opt.closing and not opt.apart:
         opening(frame)
         return
     # Keep both buds seated. Start from exactly the resting open pose.
@@ -332,12 +380,16 @@ def pose(frame):
     impact = ease(t,.36,.45) - ease(t,.45,.57)
     rig.location.z = .382*follow - .042*impact
 
+def pose(frame):
+    hinge(89 if opt.lift else frame)
+    if wide: extraction(47 if opt.apart else frame)
+
 cam_data=bpy.data.cameras.new("Product camera")
 cam=bpy.data.objects.new("Camera",cam_data)
 sc.collection.objects.link(cam)
 sc.camera=cam
 cam_data.type='ORTHO'
-cam_data.ortho_scale=6.47
+cam_data.ortho_scale=6.47 * (2 if wide else 1)
 cam.location=(0,-21,3.015)
 cam.rotation_euler=(Vector((0,0,-.241))-cam.location).to_track_quat('-Z','Y').to_euler()
 def softbox(name,pos,w,h,power,tint,aim=(0,0,0)):
@@ -366,7 +418,8 @@ if opt.scene:
             for path in ["location","rotation_euler"]:
                 obj.keyframe_insert(data_path=path,frame=frame+1)
     sc.frame_set(length)
-    file_name="DuoPods-Close.blend" if opt.closing else "DuoPods.blend"
+    file_name=("DuoPods-Lift.blend" if opt.lift else "DuoPods-Apart.blend" if opt.apart
+               else "DuoPods-Close.blend" if opt.closing else "DuoPods.blend")
     bpy.ops.wm.save_as_mainfile(filepath=str((opt.out/file_name).resolve()),compress=True)
 for frame in opt.frames:
     dest=opt.out/f"{frame:03}.png"

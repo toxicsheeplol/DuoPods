@@ -28,8 +28,8 @@ Endpoint* lookup(const wstring& id) {
 Endpoint* pairAt(int i) { return lookup(selected[i]); }
 bool dark = false;
 Color ink, card, textColor, gray, blue, rule, track, red;
-std::unique_ptr<Image> pods,caseArt;
-ComPtr<IStream> iconStream,caseStream;
+std::unique_ptr<Image> pods,caseArt,restArt;
+ComPtr<IStream> iconStream,caseStream,restStream;
 void loadArt(HINSTANCE app,int resource,ComPtr<IStream>& stream,std::unique_ptr<Image>& picture) {
     auto res=FindResourceW(app,MAKEINTRESOURCEW(resource),RT_RCDATA);
     if (!res) return;
@@ -509,6 +509,7 @@ void activate(int part) {
     if(part==9) {
         HMENU options=CreatePopupMenu();
         AppendMenuW(options,MF_STRING,5,L"Case-Pop-up anzeigen");
+        AppendMenuW(options,MF_STRING,7,L"Animation ausprobieren");
         AppendMenuW(options,MF_STRING | (cases::enabled?MF_CHECKED:0),6,L"Pop-up beim Öffnen des Cases");
         AppendMenuW(options,MF_SEPARATOR,0,nullptr);
         AppendMenuW(options,MF_STRING,1,L"Bluetooth-Einstellungen …");
@@ -525,6 +526,7 @@ void activate(int part) {
         if(choice==4) DestroyWindow(popup);
         if(choice==5) cases::manual();
         if(choice==6) cases::toggle();
+        if(choice==7) cases::demonstrate();
         if(choice!=3) return;
         inMenu=true;
         MessageBoxW(popup,
@@ -669,7 +671,8 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int) {
         MessageBoxW(nullptr,L"Der Windows-Audiodienst ist nicht verfügbar.",L"DuoPods",MB_ICONERROR);
         return 2;
     }
-    loadArt(instance,101,iconStream,pods);loadArt(instance,102,caseStream,caseArt);palette();
+    loadArt(instance,101,iconStream,pods);loadArt(instance,102,caseStream,caseArt);
+    loadArt(instance,107,restStream,restArt);palette();
     WNDCLASSEXW wc{sizeof(wc)};
     wc.hInstance=instance;wc.lpfnWndProc=WindowProcedure;wc.lpszClassName=windowClass;
     wc.style=CS_DROPSHADOW;
@@ -693,7 +696,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int) {
     showPanel();
     MSG msg{};
     while(GetMessageW(&msg,nullptr,0,0)>0) { TranslateMessage(&msg);DispatchMessageW(&msg); }
-    pods.reset();iconStream.Reset();caseArt.reset();caseStream.Reset();
+    pods.reset();iconStream.Reset();caseArt.reset();caseStream.Reset();restArt.reset();restStream.Reset();
     devices.clear();enumerator.Reset();RoUninitialize();GdiplusShutdown(token);
     if(mutex) CloseHandle(mutex);
     return 0;

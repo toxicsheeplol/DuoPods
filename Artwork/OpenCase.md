@@ -1,10 +1,14 @@
-# Ladecase und AirPods im Pop-up
+# Charging case and AirPods
 
-Seit DuoPods 1.5 stammen die Einzelbilder und das Standbild aus dem 3D-Modell in [render.py](../Animation/render.py). Das Gehäuse, die Scharniere, die beiden AirPods und ihre Silikonaufsätze sind eigene Geometrien. Blender berechnet Perspektive, Beleuchtung und Reflexionen für jedes Bild.
+The pop-up uses original 3D geometry from [render.py](../Animation/render.py). Blender renders the case, hinge, earbud housings, stems, contacts, vents and silicone tips with a common camera and studio lighting. Each app draws the device name, levels and charging indicators separately.
 
-- `CaseMotion.png` enthält 90 transparente Einzelbilder in zehn Spalten und neun Zeilen.
-- `CaseClose.png` enthält seit Version 1.6 die 36 Bilder des Zuklappens in sechs Spalten und sechs Zeilen. Der erste und der letzte Zustand stimmen pixelgenau mit den entsprechenden Bildern der Öffnung überein.
-- `OpenCase.png` ist das letzte Bild der Öffnung. Es dient zugleich als Ansicht bei reduzierter Bewegung.
-- Den Namen, die Prozentwerte und die Ladesymbole zeichnet die jeweilige App separat.
+| Asset | Frame size | Layout | Contents |
+| --- | --- | --- | --- |
+| `CaseMotion.png` | 300 × 300 | 10 × 9 | Lid opens and both AirPods turn gently. |
+| `CaseClose.png` | 300 × 300 | 6 × 6 | Lid closes with the AirPods inside. |
+| `CaseLift.png` | 600 × 300 | 6 × 8 | Each AirPod clears the rim and settles beside the case. Reverse playback returns it. |
+| `CaseApart.png` | 600 × 300 | 6 × 6 | Lid closes with the AirPods outside. |
+| `OpenCase.png` | 300 × 300 | 1 × 1 | Open case with both AirPods inside. |
+| `CaseRest.png` | 600 × 300 | 1 × 3 | Resting positions with the left, right or both AirPods outside, in that order. |
 
-Die [Anleitung zur Animation](../Animation/README.md) beschreibt den Ablauf und die verwendeten Werkzeuge.
+Each half of a wide frame can be read independently. For a closing case with only one AirPod inside, the player combines that side of the seated sequence with the corresponding outside view on the other side. The camera, hinge and center line stay aligned. See [Rendering and playback](../Animation/README.md) to rebuild the assets.

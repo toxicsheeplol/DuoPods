@@ -14,6 +14,7 @@ constexpr wchar_t settingsKey[]=L"Software\\DuoPods";
 bool enabled=true, suspended=false;
 battery::LidHistory history;
 uint64_t restartAt=0;
+constexpr uint64_t demoID=UINT64_MAX; // outside the Bluetooth address space
 
 // Keep decoded sheets only while a card is playing. Concurrent cards
 // share the same pixels, including during a reversal.
@@ -21,15 +22,14 @@ struct Sheet {
     std::vector<BYTE> pixels;
     int width=0;
     static std::shared_ptr<Sheet> load(motion::Clip clip) {
-        static std::weak_ptr<Sheet> opening,closing;
-        const bool open=clip==motion::Clip::opening;
-        auto& cache=open?opening:closing;
+        static std::array<std::weak_ptr<Sheet>,4> slots;
+        auto& cache=slots[int(clip)];
         if(auto held=cache.lock()) return held;
         ComPtr<IStream> stream;
         std::unique_ptr<Image> png;
-        loadArt(GetModuleHandleW(nullptr),open?103:104,stream,png);
-        const int w=open?motion::width:motion::closeWidth;
-        const int h=open?motion::height:motion::closeHeight;
+        loadArt(GetModuleHandleW(nullptr),103+int(clip),stream,png);
+        const int w=motion::sheetWidth(clip);
+        const int h=motion::sheetHeight(clip);
         if(!png || png->GetWidth()!=UINT(w) || png->GetHeight()!=UINT(h)) return {};
         auto sheet=std::make_shared<Sheet>();
         sheet->width=w;
@@ -41,13 +41,18 @@ struct Sheet {
         cache=sheet;
         return sheet;
     }
-    void paint(Graphics& g,motion::Frame f,const RectF& bounds) {
-        auto first=pixels.data()+4*(f.y()*width+f.x());
-        Bitmap cell(motion::tile,motion::tile,width*4,PixelFormat32bppPARGB,first);
-        g.DrawImage(&cell,bounds);
+    void copyHalf(BYTE* row,motion::Frame f,int side) const {
+        const int half=motion::cellWidth(f.clip)/2;
+        const BYTE* src=pixels.data()+4*(f.y()*width+f.x()+side*half);
+        BYTE* dst=row+4*(side?300:300-half);
+        for(int i=0;i<300;++i) {
+            std::memcpy(dst+i*600*4,src+i*width*4,half*4);
+        }
     }
 };
 
+struct Card;
+void advanceDemo(Card& card);
 struct Card {
     HWND window=nullptr;
     uint64_t address=0;
@@ -61,32 +66,46 @@ struct Card {
     HBITMAP image=nullptr;
     HGDIOBJ original=nullptr;
     SIZE size{};
-    std::shared_ptr<Sheet> opening,closingSheet;
+    std::array<std::shared_ptr<Sheet>,4> sheets;
+    std::vector<BYTE> product;
+    int outside=0,demoStep=0;
+    uint64_t demoStart=0;
     motion::Track animation;
     float lastOpacity=1,lastOffset=0,fromOpacity=0,fromOffset=14;
     motion::Frame frame{motion::frameCount-1};
     BYTE* pixels=nullptr;
     std::vector<BYTE> background;
-    INT startX=0,startY=0,box=0;
+    INT startX=0,startY=0,box=0,boxWidth=0;
     void saveBackground() {
-        startX=INT((pad+93)*dpi); startY=INT((pad+40)*dpi);
+        startX=INT((pad+20)*dpi); startY=INT((pad+40)*dpi);
         box=INT(std::ceil(150*dpi));
-        background.resize(box*box*4);
+        boxWidth=INT(std::ceil(296*dpi));
+        background.resize(boxWidth*box*4);
         for(int i=0;i<box;++i)
-            std::memcpy(&background[i*box*4],pixels+((startY+i)*size.cx+startX)*4,box*4);
+            std::memcpy(&background[i*boxWidth*4],pixels+((startY+i)*size.cx+startX)*4,boxWidth*4);
     }
     void drawProduct() {
         if(!pixels) return;
         if(!background.empty()) for(int i=0;i<box;++i)
-            std::memcpy(pixels+((startY+i)*size.cx+startX)*4,&background[i*box*4],box*4);
+            std::memcpy(pixels+((startY+i)*size.cx+startX)*4,&background[i*boxWidth*4],boxWidth*4);
         Bitmap scene(size.cx,size.cy,size.cx*4,PixelFormat32bppPARGB,pixels);
         Graphics g(&scene);
         g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
         g.ScaleTransform(dpi,dpi);g.TranslateTransform(float(pad),float(pad));
         const RectF area(95,42,146,146);
-        auto& sheet=frame.clip==motion::Clip::opening?opening:closingSheet;
-        if(sheet) sheet->paint(g,frame,area);
-        else if(caseArt) g.DrawImage(caseArt.get(),area);
+        const RectF wide(22,42,292,146);
+        if(animation.size) {
+            // Assemble at source resolution to avoid a hairline at the centre.
+            product.assign(600*300*4,0);
+            for(int side=0;side<2;++side) {
+                const auto f=frame.source(side!=0);
+                sheets[int(f.clip)]->copyHalf(product.data(),f,side);
+            }
+            Bitmap image(600,300,600*4,PixelFormat32bppPARGB,product.data());
+            g.DrawImage(&image,wide);
+        } else if(outside && restArt) {
+            g.DrawImage(restArt.get(),wide,0.f,float(300*(outside-1)),600.f,300.f,UnitPixel);
+        } else if(caseArt) g.DrawImage(caseArt.get(),area);
         else if(pods) g.DrawImage(pods.get(),RectF(86,60,164,109));
     }
     void release() {
@@ -141,7 +160,10 @@ struct Card {
         xMark.SetLineCap(LineCapRound,LineCapRound,DashCapRound);
         g.DrawLine(&xMark,304,24,312,32);g.DrawLine(&xMark,312,24,304,32);
         const int values[]={levels.left,levels.right,levels.box};
-        const bool loading[]={levels.leftCharging,levels.rightCharging,levels.boxCharging};
+        const int waiting=outside|frame.unseated();
+        const bool loading[]={levels.leftCharging && !(waiting&1),
+                              levels.rightCharging && !(waiting&2),
+                              levels.boxCharging};
         const wchar_t* labels[]={L"Links",L"Rechts",L"Ladecase"};
         for(int k=0;k<3;++k) {
             const int x=70+98*k, y=211, v=values[k];
@@ -170,29 +192,30 @@ struct Card {
     }
     void endTrack() {
         animation={};
-        opening.reset();
-        closingSheet.reset();
+        sheets={};
+        std::vector<BYTE>().swap(product);
         std::vector<BYTE>().swap(background);
     }
     bool play(motion::Clip target,motion::Frame start) {
-        animation.start(target,start);
-        opening=animation.opening?Sheet::load(motion::Clip::opening):nullptr;
-        closingSheet=animation.closing?Sheet::load(motion::Clip::closing):nullptr;
-        if((animation.opening && !opening) || (animation.closing && !closingSheet)) {
-            endTrack();
-            return false;
+        animation.start(target,start,outside);
+        for(size_t i=0;i<sheets.size();++i) {
+            if(!animation.needed[i]) {sheets[i].reset();continue;}
+            if(!sheets[i]) sheets[i]=Sheet::load(static_cast<motion::Clip>(i));
+            if(!sheets[i]) {endTrack();return false;}
         }
         frame=animation.at(0);
         return true;
     }
     void hide() {
-        if(window) {KillTimer(window,1); KillTimer(window,2); ShowWindow(window,SW_HIDE);}
-        visible=false;closing=0;address=0;name.clear();levels={};release();
+        if(window) {KillTimer(window,1); KillTimer(window,2); KillTimer(window,3); ShowWindow(window,SW_HIDE);}
+        visible=false;closing=0;address=0;outside=0;demoStep=0;name.clear();levels={};release();
         endTrack();
     }
-    void dismiss(bool fold=true) {
+    void dismiss(bool fold=true,int finalMask=-1) {
         if(!visible || closing) return;
         KillTimer(window,1);
+        KillTimer(window,3);
+        if(finalMask>=0 && finalMask<=3) outside=finalMask;
         if(!motion()) {hide();return;}
         fromOpacity=lastOpacity; fromOffset=lastOffset;
         // A timeout does not mean the lid closed. Fade the current pixels.
@@ -208,7 +231,12 @@ struct Card {
         const auto length=animation.length();
         if(animation.size) {
             const auto next=animation.at(elapsed);
-            if(!(frame==next)) {frame=next; drawProduct();}
+            if(!(frame==next)) {
+                const int landed=frame.unseated() & ~next.unseated();
+                frame=next;
+                if(landed) render();
+                else drawProduct();
+            }
         }
         const auto entering=closing?std::min(elapsed,length):elapsed;
         const float p=std::min(1.f,entering/230.f);
@@ -224,7 +252,7 @@ struct Card {
             if(!closing && p>=1 && elapsed>=length) {
                 KillTimer(window,2);
                 endTrack();
-                frame={motion::frameCount-1};
+                frame=motion::Frame::rest(outside);
             }
         }
     }
@@ -256,6 +284,7 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
                     entry->dismiss(false);
             }
             if(wp==2) entry->step();
+            if(wp==3 && entry->address==demoID && !entry->closing) advanceDemo(*entry);
             return 0;
         case WM_ERASEBKGND:return 1;
     }
@@ -303,16 +332,17 @@ void layout(Card* adding) {
         ++index;
     }
 }
-void present(uint64_t id,const wstring& name,const battery::Levels& levels) {
+void present(uint64_t id,const wstring& name,const battery::Levels& levels,int outside=0,int from=-1) {
     if(suspended) return;
     Card* entry=nullptr;
     for(auto& c:cards) if(c.visible && c.address==id) entry=&c;
-    const bool resume=entry && entry->closing;
+    const bool resume=entry && (entry->closing || from>=0);
+    if(!entry) for(auto& c:cards) if(c.address==demoID && c.visible && cards[0].visible && cards[1].visible) entry=&c;
     if(!entry) for(auto& c:cards) if(!c.visible) {entry=&c;break;}
     if(!entry) for(auto& c:cards) if(c.closing) {entry=&c;break;}
     if(!entry) entry=cards[0].appeared<cards[1].appeared?&cards[0]:&cards[1];
     if(resume) {
-        KillTimer(entry->window,2);
+        KillTimer(entry->window,1); KillTimer(entry->window,2);
         entry->closing=0;
     } else if(entry->visible) entry->hide();
     POINT pt;GetCursorPos(&pt);
@@ -327,10 +357,12 @@ void present(uint64_t id,const wstring& name,const battery::Levels& levels) {
     SetWindowTextW(entry->window,name.c_str());
     palette();
     const bool animate=Card::motion();
-    const auto start=resume && entry->animation.size?entry->frame:motion::Frame{};
-    if(!animate || !entry->play(motion::Clip::opening,start)) {
+    entry->outside=std::clamp(outside,0,3);
+    const auto start=resume?entry->frame:(from>=0?motion::Frame::rest(from):
+        (entry->outside?motion::Frame::held(35,motion::Clip::closing,entry->outside):motion::Frame{}));
+    if(!animate || !entry->play(from>=0?motion::Clip::lift:motion::Clip::opening,start)) {
         entry->endTrack();
-        entry->frame={motion::frameCount-1};
+        entry->frame=motion::Frame::rest(entry->outside);
     }
     entry->fromOpacity=!animate?1.f:(resume?entry->lastOpacity:0.f);
     entry->fromOffset=!animate?0.f:(resume?entry->lastOffset:14.f);
@@ -339,9 +371,35 @@ void present(uint64_t id,const wstring& name,const battery::Levels& levels) {
     entry->draw(entry->fromOpacity,entry->fromOffset);
     ShowWindow(entry->window,SW_SHOWNOACTIVATE);
     if(animate && !SetTimer(entry->window,2,16,nullptr)) {
-        entry->endTrack(); entry->frame={motion::frameCount-1}; entry->render(); entry->draw(1,0);
+        entry->endTrack(); entry->frame=motion::Frame::rest(entry->outside); entry->render(); entry->draw(1,0);
     }
     if(!SetTimer(entry->window,1,UINT(battery::cardDuration),nullptr)) entry->hide();
+}
+
+// Demonstration values are never sent to matching, battery or audio code.
+void demonstrate() {
+    present(demoID,L"AirPods Pro · Vorschau",{94,88,73,true,true,false});
+    for(auto& c:cards) if(c.visible && c.address==demoID) {
+        c.demoStart=GetTickCount64();
+        c.demoStep=0;
+        if(!SetTimer(c.window,3,1800,nullptr)) c.hide();
+    }
+}
+void advanceDemo(Card& c) {
+    constexpr uint64_t cue[]={1800,3000,4500,6000};
+    constexpr int next[]={1,3,0};
+    KillTimer(c.window,3);
+    const auto age=GetTickCount64()-c.demoStart;
+    if(age>=cue[3]) {c.dismiss();return;}
+    if(age>=cue[c.demoStep]) {
+        int step=c.demoStep;
+        while(step<2 && age>=cue[step+1]) ++step;
+        const int prior=c.outside;
+        c.demoStep=step+1;
+        present(demoID,c.name,c.levels,next[step],prior);
+    }
+    const auto now=GetTickCount64()-c.demoStart;
+    if(c.visible && !SetTimer(c.window,3,UINT(cue[c.demoStep]>now?cue[c.demoStep]-now:1),nullptr)) c.hide();
 }
 
 bool compatible(const wstring& name,bool pro) {
@@ -396,12 +454,13 @@ void tick() {
     }
     for(const auto& item:scanner.takeLids()) {
         const auto now=GetTickCount64();
-        if(item.lid<0) continue;
-        const auto title=battery::openCaseTitle(item,links,now,pairedFamily);
+        const auto title=battery::openCaseTitle(item,links,now,pairedFamily,true);
         if(item.lid<8 && title.empty()) continue;
-        switch(history.receive(item,now)) {
+        int from=-1;
+        switch(history.receive(item,now,&from)) {
+            case battery::Action::move:
             case battery::Action::show:{
-                present(item.address,title,item.charge);
+                present(item.address,title,item.charge,item.outside,from);
                 break;
             }
             case battery::Action::refresh:
@@ -412,7 +471,7 @@ void tick() {
                 }
                 break;
             case battery::Action::close:
-                for(auto& c:cards) if(c.visible && c.address==item.address) c.dismiss();
+                for(auto& c:cards) if(c.visible && c.address==item.address) c.dismiss(true,item.outside);
                 break;
             default:break;
         }
@@ -429,7 +488,10 @@ void manual() {
         const auto levels=links.read(output,signals);
         if(!levels.any()) continue;
         const auto title=pairAt(i)?pairAt(i)->name:links.label(output);
-        present(id,title,levels);++shown;
+        int mask=0;
+        for(const auto& item:signals) if(item.address==id && item.outside>=0 &&
+            GetTickCount64()-item.time<=2500) mask=item.outside;
+        present(id,title,levels,mask);++shown;
     }
     // Keep an eligible, unassigned open case visible if the menu action
     // follows the automatic card. Do not transfer a rotated address to a row.
@@ -437,7 +499,7 @@ void manual() {
         if(shown>=2) break;
         if(!links.confirmedName(item).empty()) continue;
         const auto title=battery::openCaseTitle(item,links,GetTickCount64(),pairedFamily);
-        if(!title.empty()) {present(item.address,title,item.charge);++shown;}
+        if(!title.empty()) {present(item.address,title,item.charge,item.outside);++shown;}
     }
     if(!shown) {
         // With no selection, leave the readings empty. Never invent data.

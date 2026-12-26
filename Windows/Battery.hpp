@@ -46,6 +46,7 @@ struct Signal {
     Levels charge;
     uint64_t time=0;
     int lid=-1;
+    int outside=-1; // bit 0 left, bit 1 right, -1 if position is unknown
 };
 using Signals=std::vector<Signal>;
 // Link only by explicit selection, never automatically by model or proximity.

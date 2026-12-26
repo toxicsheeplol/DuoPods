@@ -169,6 +169,8 @@ final class CaseMonitor: NSObject {
         }
     }
 
+    func demonstrate() {if !sleeping {cards.demonstrate()}}
+
     // Preview is always explicit, even when automatic pop-ups are switched off.
     // Use real readings or dashes rather than generating sample percentages.
     func showNow(fallback:[CaseContent]) {

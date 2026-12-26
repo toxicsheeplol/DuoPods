@@ -18,7 +18,7 @@ int main() {
     assert(path.at(0)==shut && path.at(750).index==45 && path.at(UINT64_MAX)==open);
     path.start(Clip::closing,open);
     assert(path.length()==600 && path.at(0)==seated && path.at(599)==closed);
-    assert(path.at(UINT64_MAX)==closed && !path.opening && path.closing);
+    assert(path.at(UINT64_MAX)==closed && !path.needed[0] && path.needed[1]);
     for(auto source:{Clip::opening,Clip::closing}) {
         for(int i=0;i<(source==Clip::opening?90:36);++i) {
             Frame start{i,source};
@@ -33,7 +33,7 @@ int main() {
                 for(uint64_t ms=0;ms<=path.length();++ms) {
                     auto f=path.at(ms);
                     bool a=f.clip==Clip::opening;
-                    assert(a?path.opening:path.closing);
+                    assert(path.needed[int(f.clip)]);
                     assert(f.x()>=0 && f.x()+motion::tile<=(a?motion::width:motion::closeWidth));
                     assert(f.y()>=0 && f.y()+motion::tile<=(a?motion::height:motion::closeHeight));
                     assert(f.x()/motion::tile + f.y()/motion::tile*f.stride()==f.index);
@@ -46,13 +46,66 @@ int main() {
     }
     assert(motion::fadeProgress(0)==0 && motion::fadeProgress(130)==0.5f);
     assert(motion::fadeProgress(260)==1 && motion::fadeProgress(UINT64_MAX)==1);
+    path.start(Clip::lift,Frame::rest(3),0);
+    assert(path.frames[46].unseated()==3 && path.frames[47].unseated()==1);
+    assert(path.frames[49].unseated()==1 && path.frames[50].unseated()==0);
+    path.start(Clip::closing,{0,Clip::lift,10,32},0);
+    assert(path.frames[5].unseated()==2 && path.frames[16].unseated()==0);
     for(unsigned i=1;i<=260;++i) assert(motion::fadeProgress(i)>motion::fadeProgress(i-1));
-    std::puts("Windows 126 frames, sheet bounds, interrupted gestures and fade curve OK");
+    for(int mask=0;mask<=3;++mask) {
+        auto rest=Frame::rest(mask);
+        for(int left=0;left<48;++left) for(int right=0;right<48;++right) {
+            Frame previous{0,Clip::lift,left,right};
+            path.start(Clip::lift,previous,mask);
+            assert(path.at(0)==previous && path.at(UINT64_MAX)==rest && path.size<=51);
+            for(int i=1;i<path.size;++i) {
+                assert(std::abs(path.frames[i].left-path.frames[i-1].left)<=1);
+                assert(std::abs(path.frames[i].right-path.frames[i-1].right)<=1);
+            }
+            path.start(Clip::closing,previous,mask);
+            assert(path.size<=61 && path.at(UINT64_MAX)==Frame::held(35,Clip::closing,mask));
+            for(int i=0;i<path.size;++i) for(bool side:{false,true}) {
+                const auto f=path.frames[i].source(side);
+                assert(path.needed[int(f.clip)]);
+                assert(f.x()>=0 && f.x()+motion::cellWidth(f.clip)<=motion::sheetWidth(f.clip));
+                assert(f.y()>=0 && f.y()+motion::tile<=motion::sheetHeight(f.clip));
+                if(path.frames[i].clip==Clip::closing) assert(path.frames[i].mask()==mask);
+            }
+        }
+        for(int i=0;i<90;++i) {
+            path.start(Clip::closing,{i},mask);
+            assert(path.size<=91 && path.at(UINT64_MAX).mask()==mask);
+        }
+        for(int n=0;n<36;++n) {
+            Frame f=Frame::held(n,Clip::closing,mask);
+            path.start(Clip::opening,f,mask);
+            assert(path.at(UINT64_MAX).mask()==mask);
+        }
+    }
+    std::puts("Windows 210 frames, two independent trajectories, sheet bounds, reversal and fade curve OK");
     uint8_t bytes[27]={7,25,1,0x14,0x20,0x64,0x89,0xb7,0x31};
     assert(lidMessage(bytes,27)==1);
     auto sample=decode(bytes,27);
     assert(sample.left==90 && sample.right==80 && sample.box==70);
     assert(sample.leftCharging && sample.rightCharging && !sample.boxCharging);
+    for(auto byte:{0x55,0x75,0x44,0x64,0x31,0x33,0x51,0x53,0x22,0x11,0x13,0x71,0x73,0x02,
+                   0x01,0x03,0x0b,0x21,0x23,0x2b,0xff,0}) {
+        bytes[5]=uint8_t(byte);
+        int mask=-1;
+        switch(byte) {
+            case 0x55:case 0x75:case 0x44:case 0x64:mask=0;break;
+            case 0x31:case 0x33:case 0x51:case 0x53:case 0x22:mask=1;break;
+            case 0x11:case 0x13:case 0x71:case 0x73:case 0x02:mask=2;break;
+            case 0x01:case 0x03:case 0x0b:case 0x21:case 0x23:case 0x2b:mask=3;break;
+        }
+        for(int power=0;power<=255;++power) {
+            bytes[7]=uint8_t(power);
+            assert(budsOut(bytes,27)==mask);
+            if(mask==3) assert(lidMessage(bytes,27)==-1);
+        }
+    }
+    bytes[5]=0x64;bytes[7]=0xb7;
+    for(size_t n=0;n<27;++n) assert(budsOut(bytes,n)==-1);
     for(size_t n=0;n<27;++n) assert(lidMessage(bytes,n)==-1);
     for(int k: {0,1,2,3,4,5,8}) {
         auto old=bytes[k];
@@ -122,6 +175,35 @@ int main() {
         assert(inbox.put(fast)==(i==0));
     }
     assert(inbox.take().size()==48);
+    LidHistory positions;
+    positions.reset(0);
+    Signal pod{15,0x14,-39,sample,2000,1,0};
+    int from=-1;
+    assert(positions.receive(pod,2000,&from)==Action::show);
+    for(int state:{1,3,2,0}) {
+        pod.time+=60;
+        pod.outside=state;
+        pod.lid=state==3?-1:1;
+        inbox.put(pod);
+    }
+    int prior=0;
+    batch=inbox.take();
+    assert(batch.size()==4);
+    for(const auto& reading:batch) {
+        assert(positions.receive(reading,2500,&from)==Action::move && from==prior);
+        prior=reading.outside;
+    }
+    pod.time=3000;
+    assert(positions.receive(pod,3000)==Action::refresh);
+    pod.time=11000;
+    assert(positions.receive(pod,11000)==Action::none);
+    pod.time=11100;pod.outside=3;pod.lid=-1;
+    assert(positions.receive(pod,11100,&from)==Action::move && from==0);
+    pod.time=11200;pod.outside=1;pod.lid=9;
+    assert(positions.receive(pod,11200)==Action::close);
+    pod.time=11300;pod.lid=-1;pod.outside=3;
+    assert(positions.receive(pod,11300)==Action::none);
+    std::puts("Positions, all charge flags, inbox order, timer and stale lid packets OK");
     Nearby nearby;
     nearby.put(first);
     assert(nearby.snapshot(41000).empty() && nearby.snapshot(41000,true).size()==1);

@@ -128,7 +128,7 @@ public:
                 b[0]!=7 || b[1]!=25 || b[4]!=0x20 || !model(b[3])) continue;
             UINT64 addr=0;
             if(FAILED(args->get_BluetoothAddress(&addr))) continue;
-            Signal value{addr,b[3],strength,decode(b,size),GetTickCount64(),lidMessage(b,size)};
+            Signal value{addr,b[3],strength,decode(b,size),GetTickCount64(),lidMessage(b,size),budsOut(b,size)};
             std::lock_guard<std::mutex> lock(guard);
             nearby.put(value);
             if(notify && lids.put(value)) PostMessageW(notify,lidReady,0,0);

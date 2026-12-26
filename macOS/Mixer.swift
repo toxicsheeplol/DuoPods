@@ -201,6 +201,7 @@ final class Mixer: ObservableObject {
             }
             self.caseMonitor.showNow(fallback:items)
         })
+        menu.addItem(Choice("Animation ausprobieren") { [weak self] in self?.caseMonitor.demonstrate() })
         let auto = Choice("Pop-up beim Öffnen des Cases") { [weak self] in self?.caseMonitor.toggle() }
         auto.state = CaseMonitor.enabled ? .on : .off
         menu.addItem(auto)

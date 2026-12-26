@@ -1,39 +1,51 @@
-# Animation des Ladecases
+# Rendering the DuoPods case
 
-Das Modell und die Bewegung entstehen in [render.py](render.py). Benötigt werden Blender 5.2.6 LTS als Python-Modul und für das Verpacken Swift mit Core Graphics unter macOS. Die gerenderten Dateien liegen bereits in [Artwork](../Artwork/). Für den normalen App-Build und für die Wiedergabe werden Blender und Python nicht benötigt.
+The [Blender script](render.py) creates the entire scene and animates the hinge and each AirPod in 3D. The rendered [sheets and stills](../Artwork/OpenCase.md) are included in the repository. You only need Blender and Python when changing the model or the motion.
 
-## Aus dem Projektordner neu rendern
+## Build the frame sheets
+
+These commands run from the project root on macOS with Python 3.13, the Blender 5.2.6 Python module, Swift and Core Graphics. Render each sequence into its own folder. Pack them in the order shown so that the endpoints match across sequences.
 
 ```sh
-mkdir -p build/frames build/closing
+mkdir -p build/frames build/closing build/lift build/apart
 python3.13 -m venv build/renderer
 build/renderer/bin/python -m pip install bpy==5.2.6
 build/renderer/bin/python Animation/render.py --out build/frames
 build/renderer/bin/python Animation/render.py --closing --out build/closing
+build/renderer/bin/python Animation/render.py --lift --out build/lift
+build/renderer/bin/python Animation/render.py --apart --out build/apart
 swiftc -O Animation/pack.swift -o build/pack
 build/pack build/frames Artwork
 build/pack build/closing Artwork --closing
+build/pack build/lift Artwork --lift
+build/pack build/apart Artwork --apart
 ```
 
-Der Standardlauf verwendet 48 Samples pro Bild. Die Option `--metal` aktiviert auf einem geeigneten Mac die GPU. `--skip` überspringt vorhandene Dateien. Mit `--frames 0 19 49 89` lassen sich vier Kontrollbilder rendern. Mit `--scene` schreibt das Skript zusätzlich die editierbare Blender-Szene ins Ausgabeverzeichnis.
+By default Cycles uses 48 samples per frame. Use `--metal` on a compatible Mac, `--skip` to resume a render and `--scene` to save an editable Blender scene. For a quick review of the lift, add `--frames 0 12 24 36 47` to the third render command. Complete all frames before packing.
 
-## Wiedergabe
+[pack.swift](pack.swift) downsamples the frames, checks their aspect ratio, rejects blank or clipped renders and writes transparent PNG sheets in row-major order. It copies the open and closed endpoints into the hinge sequences. The first lift frame uses the open still, and the wide closing sequence starts from the final lift pose.
 
-Der Deckel dreht sich um die rückseitige Scharnierachse. Nach dem Aufklappen heben sich die AirPods um etwa fünf Millimeter, drehen sich leicht versetzt in entgegengesetzte Richtungen und setzen sich wieder ins Case. Die Perspektive schwenkt dabei zur Vorderseite. Das Öffnen dauert 90 Bilder bei 60 Bildern pro Sekunde.
+## Playback at 60 frames per second
 
-Zum Schließen bleiben die AirPods im Case. Die 36 weiteren Bilder zeigen das Zuklappen in 0,6 Sekunden. Anschließend blendet sich die Karte in 0,26 Sekunden aus. Beim Abbrechen der Öffnung folgt die Bewegung der aktuellen Position. Steigen die Ohrhörer noch auf, kehren sie auf demselben Weg zurück. Senken sie sich schon, beenden sie zuerst diese Bewegung. Beim erneuten Öffnen während des Zuklappens kehrt sich die Bewegung des Deckels um.
+- **Opening** takes 90 frames. The lid pivots about the rear hinge. Both AirPods rise slightly, turn in opposite directions and settle into their slots.
+- **Removal and return** each take 48 frames per AirPod. The stem rises clear of the socket before turning outward. The return uses the same frames in reverse. When both move together, one trails the other by three frames. A new gesture starts at the current position of each AirPod.
+- **Closing** takes 36 frames from a fully open case. If the user closes it partway through another gesture, the player first completes the relevant movement or reverses the partial opening. Both sides follow the same hinge angle. The card then fades for 260 ms.
+- **Reduced motion** uses the four resting views, including the open case with both AirPods seated. Battery updates keep the existing pose and timer.
 
-`pack.swift` reduziert die Einzelbilder auf jeweils 300 × 300 Pixel und kontrolliert den transparenten Rand. Das gemeinsame Bild `CaseMotion.png` ist 3000 × 2700 Pixel groß. Die Reihenfolge läuft zeilenweise von links oben nach rechts unten. Das letzte Bild der Öffnung wird als `OpenCase.png` gespeichert. Der zweite Aufruf erzeugt `CaseClose.png` mit 1800 × 1800 Pixeln. Er übernimmt die beiden Endbilder aus `CaseMotion.png`. Daher muss das Öffnen zuerst verpackt werden.
+The [Mac](../macOS/CaseMotion.swift), [Windows](../Windows/CaseMotion.hpp) and [browser](../docs/motion.js) players use elapsed time to select a frame. A wide shot consists of a 300-pixel square on each side of the center line. Independent frame indices let a single AirPod move without shifting the case or the other AirPod.
 
-Die Programme [für macOS](../macOS/CaseMotion.swift) und [für Windows](../Windows/CaseMotion.hpp) bestimmen den Bildindex aus der verstrichenen Zeit. Bei reduzierter Bewegung kommt nur das Standbild zum Einsatz. Die Akkumeldungen beeinflussen den Zeitablauf nicht. Die Karten teilen sich den Bildspeicher. Nach der Bewegung kann er freigegeben werden.
+![Opening, removing and returning each AirPod and closing the case, with sample battery readings](Preview.gif)
 
-![Animation mit Beispielwerten](Preview.gif)
+## Refresh the website assets
 
-Die Website nutzt kleinere WebP-Fassungen beider Bildfolgen. Nach einer Änderung des Modells können diese Dateien mit FFmpeg aktualisiert werden.
+The interactive preview uses smaller WebP versions of the same sequences. Run these commands with an FFmpeg build that includes libwebp.
 
 ```sh
 ffmpeg -y -i Artwork/CaseMotion.png -frames:v 1 -c:v libwebp -compression_level 6 -quality 91 docs/assets/case-sequence.webp
 ffmpeg -y -i Artwork/CaseClose.png -frames:v 1 -c:v libwebp -compression_level 6 -quality 91 docs/assets/case-close.webp
 ffmpeg -y -i Artwork/CaseClose.png -vf crop=300:300:1500:1500 -frames:v 1 -c:v libwebp -compression_level 6 -quality 94 docs/assets/case-closed.webp
+ffmpeg -y -i Artwork/CaseLift.png -frames:v 1 -c:v libwebp -compression_level 6 -quality 92 docs/assets/case-lift.webp
+ffmpeg -y -i Artwork/CaseRest.png -frames:v 1 -c:v libwebp -compression_level 6 -quality 94 docs/assets/case-rest.webp
+ffmpeg -y -i Artwork/CaseApart.png -frames:v 1 -c:v libwebp -compression_level 6 -quality 92 docs/assets/case-apart.webp
 cp Artwork/OpenCase.png docs/assets/case.png
 ```

@@ -1,39 +1,91 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
 namespace motion {
-enum class Clip {opening,closing};
-constexpr int frameCount=90, closeCount=36, fps=60, columns=10, closeColumns=6, tile=300;
+enum class Clip {opening,closing,lift,apart};
+constexpr int frameCount=90, closeCount=36, liftCount=48, out=liftCount-1;
+constexpr int fps=60, columns=10, closeColumns=6, tile=300;
 constexpr int width=columns*tile, height=frameCount/columns*tile;
 constexpr int closeWidth=closeColumns*tile, closeHeight=closeCount/closeColumns*tile;
 constexpr uint64_t duration=frameCount*1000/fps, fadeDuration=260;
+constexpr int cellWidth(Clip clip) {return clip==Clip::lift || clip==Clip::apart?600:300;}
+constexpr int sheetWidth(Clip clip) {return (clip==Clip::opening?columns:closeColumns)*cellWidth(clip);}
+constexpr int sheetHeight(Clip clip) {return clip==Clip::opening?height:clip==Clip::lift?2400:closeHeight;}
 struct Frame {
     int index=0;
     Clip clip=Clip::opening;
+    int left=0,right=0; // 0 seated, 47 outside, 1..46 in motion
     constexpr int stride() const {return clip==Clip::opening?columns:closeColumns;}
-    constexpr int x() const {return (index%stride())*tile;}
+    constexpr int x() const {return (index%stride())*cellWidth(clip);}
     constexpr int y() const {return (index/stride())*tile;}
-    constexpr bool operator==(Frame b) const {return clip==b.clip && index==b.index;}
+    constexpr bool operator==(Frame b) const {
+        return clip==b.clip && index==b.index && left==b.left && right==b.right;
+    }
+    static constexpr Frame held(int n,Clip clip,int mask) {
+        return {n,clip,(mask&1)?out:0,(mask&2)?out:0};
+    }
+    static constexpr Frame rest(int mask) {return held(0,Clip::lift,mask);}
+    constexpr int mask() const {return (left==out?1:0) | (right==out?2:0);}
+    constexpr int unseated() const {return (left>0?1:0) | (right>0?2:0);}
+    constexpr Frame source(bool rightSide) const {
+        const int n=rightSide?right:left;
+        if(clip==Clip::lift) return {n,Clip::lift};
+        return {index,n==out?Clip::apart:clip};
+    }
 };
 
-// A fixed route lets both cards reverse direction at any visible pose.
-// The late opening frames already lower the buds, so finish that descent
-// before closing the lid. Never play the lift twice.
+// Reserve space for a 90-frame opening and a close. An interrupted
+// gesture can take 30 frames to open, 25 to finish moving, and 36 to close.
 struct Track {
-    std::array<Frame,frameCount> frames{};
+    std::array<Frame,frameCount+closeCount> frames{};
     int size=0;
-    bool opening=false,closing=false;
-    void append(int n,Clip clip) {
-        frames[size++]={n,clip};
-        if(clip==Clip::opening) opening=true;
-        else closing=true;
+    std::array<bool,4> needed{};
+    void add(Frame f) {
+        frames[size++]=f;
+        needed[int(f.source(false).clip)]=true;
+        needed[int(f.source(true).clip)]=true;
     }
-    void start(Clip target,Frame previous) {
+    void append(int n,Clip clip) {add({n,clip});}
+    void transfer(Frame start,int mask,bool fast=false) {
+        if(start.clip==Clip::opening) {
+            for(int i=start.index;i<frameCount-1;i+=3) append(i,Clip::opening);
+        } else if(start.clip==Clip::closing) {
+            for(int i=start.index;i>0;i-=2) add(Frame::held(i,Clip::closing,start.mask()));
+        }
+        const auto goal=Frame::rest(mask);
+        const bool together=start.left==start.right && goal.left==goal.right &&
+            (start.left==0 || start.left==out) && start.left!=goal.left;
+        const int lag=together && !fast?3:0;
+        auto move=[fast](int from,int to,int tick) {
+            const int d=std::max(0,tick)*(fast?2:1);
+            return from<to?std::min(to,from+d):std::max(to,from-d);
+        };
+        for(int tick=0;tick<=out+lag;++tick) {
+            Frame f{0,Clip::lift,move(start.left,goal.left,tick-(goal.left==0?lag:0)),
+                move(start.right,goal.right,tick-(goal.right==out?lag:0))};
+            add(f);
+            if(f==goal) break;
+        }
+    }
+    void start(Clip target,Frame previous,int mask=0) {
         size=0;
-        opening=closing=false;
+        needed={};
         const int n=previous.index;
-        if(previous.clip==target) {
+        if(target==Clip::lift) {transfer(previous,mask);return;}
+        if(previous.clip==Clip::lift || previous.mask()!=mask) {
+            if(target==Clip::closing) {
+                if(!(previous==Frame::rest(mask))) transfer(previous,mask,true);
+                for(int i=0;i<closeCount;++i) add(Frame::held(i,target,mask));
+            } else transfer(previous,mask);
+        } else if(mask!=0) {
+            if(target==Clip::closing) {
+                for(int i=n;i<closeCount;++i) add(Frame::held(i,Clip::closing,mask));
+            } else {
+                for(int i=n;i>=0;--i) add(Frame::held(i,Clip::closing,mask));
+            }
+        } else if(previous.clip==target) {
             for(int i=n;i<(target==Clip::opening?frameCount:closeCount);++i) append(i,target);
         } else if(target==Clip::opening) {
             if(n==closeCount-1) {
