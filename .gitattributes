@@ -1,0 +1,9 @@
+* text=auto
+*.cmd text eol=crlf
+*.sh text eol=lf
+*.png binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.html linguist-generated=true
+docs/index.html linguist-generated=false

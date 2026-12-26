@@ -1,0 +1,72 @@
+#pragma once
+#include "Battery.hpp"
+
+namespace battery {
+// The low three bits count openings modulo eight. Bit 3 is set on closure.
+// Once the earbuds leave their wells, the lid byte can be stale.
+inline int lidMessage(const uint8_t* b,size_t n) {
+    if(!b || n<27 || b[0]!=7 || b[1]!=25 || b[2]!=1 || !model(b[3]) ||
+       b[4]!=0x20 || !(b[5]&0x54) || b[5]==255 || b[8]==255) return -1;
+    return b[8]&15;
+}
+
+enum class Action {none,show,refresh,close};
+constexpr uint64_t cardDuration=8000;
+
+// Use the very same freshness and proximity rules for automatic cards and
+// the explicit preview. An unassigned address can only get a generic label.
+template<class PairedFamily>
+std::wstring openCaseTitle(const Signal& item,const Links& links,uint64_t now,PairedFamily pairedFamily) {
+    if(!item.address || !model(item.kind) || item.lid<0 || item.lid>=8 ||
+        item.strength>=0 || !item.charge.any() || item.time>now || now-item.time>2500) return {};
+    const auto assigned=links.confirmedName(item);
+    if(!assigned.empty()) return item.strength>=-74?assigned:std::wstring();
+    const bool pro=item.kind==0x0e || item.kind==0x14 || item.kind==0x24 || item.kind==0x27;
+    if(item.strength< -58 || (!links.hasModel(item.kind) && !pairedFamily(pro))) return {};
+    return std::wstring(model(item.kind))+L" · In der Nähe";
+}
+
+class LidHistory {
+    struct Entry {
+        uint64_t address=0;
+        uint8_t kind=0;
+        int previous=-1;
+        uint64_t observed=0, shown=0;
+    };
+    std::vector<Entry> recent;
+    uint64_t enabledAt=0;
+public:
+    void reset(uint64_t now) {recent.clear();enabledAt=now;}
+    Action receive(const Signal& item,uint64_t now) {
+        if(item.lid<0 || item.lid>15 || !item.address || !model(item.kind) ||
+            item.time<enabledAt || now<item.time || now-item.time>2500) return Action::none;
+        recent.erase(std::remove_if(recent.begin(),recent.end(),
+            [&](const Entry& e){return now>=e.observed && now-e.observed>90000;}),recent.end());
+        auto hit=std::find_if(recent.begin(),recent.end(),[&](const Entry& e) {
+            return e.address==item.address && e.kind==item.kind;
+        });
+        if(hit==recent.end()) {
+            if(recent.size()>=24) return Action::none;
+            recent.push_back({item.address,item.kind});
+            hit=recent.end()-1;
+        }
+        if(item.time<=hit->observed) return Action::none;
+        int prior=hit->previous;
+        hit->observed=item.time;
+        if(item.lid>=8) {
+            hit->previous=item.lid;
+            return prior>=8?Action::none:Action::close;
+        }
+        if(!item.charge.any()) return Action::none;
+        hit->previous=item.lid;
+        // First samples after launch or resume are baselines, not events.
+        // A second packet must never extend the life of an existing card.
+        if(prior!=item.lid && item.time-enabledAt>=1200 &&
+            (hit->shown==0 || item.time-hit->shown>650)) {
+            hit->shown=item.time;
+            return Action::show;
+        }
+        return hit->shown && now-hit->shown<cardDuration?Action::refresh:Action::none;
+    }
+};
+}

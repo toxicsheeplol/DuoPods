@@ -1,0 +1,13 @@
+.DS_Store
+Thumbs.db
+build/
+*.exe
+*.obj
+*.res
+*.pdb
+*.dSYM
+*.app/
+*.blend1
+__pycache__/
+.venv/
+.zig-cache/
