@@ -34,7 +34,9 @@ By default Cycles uses 48 samples per frame. Use `--metal` on a compatible Mac, 
 
 The [Mac](../macOS/CaseMotion.swift), [Windows](../Windows/CaseMotion.hpp) and [browser](../docs/motion.js) players use elapsed time to select a frame. A wide shot consists of a 300-pixel square on each side of the center line. Independent frame indices let a single AirPod move without shifting the case or the other AirPod.
 
-![Opening, removing and returning each AirPod and closing the case, with sample battery readings](Preview.gif)
+![Opening, removing and returning each AirPod and closing the case, with sample battery readings](Preview.png)
+
+The README uses an animated PNG with a [frame delay](https://www.w3.org/TR/png-3/#11fcTL) of 1/60 second. It loops from an open pose so the case and battery readings are visible in static viewers. The [60 fps MP4](https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.1/DuoPods-Animation.mp4) starts with the opening gesture. The two exports use the same 434 frames in a different starting order.
 
 ## Refresh the website assets
 

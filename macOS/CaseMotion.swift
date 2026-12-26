@@ -149,10 +149,19 @@ final class CaseSheet {
     private init?(_ clip:CaseClip,bundle:Bundle) {
         guard let path=bundle.url(forResource:clip.rawValue,withExtension:"png"),
               let source=CGImageSourceCreateWithURL(path as CFURL,nil),
-              let image=CGImageSourceCreateImageAtIndex(source,0,
-                  [kCGImageSourceShouldCacheImmediately:true] as CFDictionary),
-              image.width == clip.width * clip.columns,
-              image.height == Self.side * (clip.count/clip.columns) else {return nil}
+              let png=CGImageSourceCreateImageAtIndex(source,0,
+                  [kCGImageSourceShouldCache:false] as CFDictionary),
+              png.width == clip.width * clip.columns,
+              png.height == Self.side * (clip.count/clip.columns),
+              let pixels=CGContext(data:nil,width:png.width,height:png.height,bitsPerComponent:8,bytesPerRow:0,
+                  space:CGColorSpace(name:CGColorSpace.sRGB)!,
+                  bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else {return nil}
+        // ImageIO may leave the entire PNG decode to the first crop drawn.
+        // Copy it once before the playback clock starts. Both cards can then
+        // sample the same bitmap without a first-frame stall.
+        pixels.setBlendMode(.copy)
+        pixels.draw(png,in:CGRect(x:0,y:0,width:png.width,height:png.height))
+        guard let image=pixels.makeImage() else {return nil}
         self.clip=clip
         self.image=image
     }
@@ -178,11 +187,17 @@ final class CaseMotion {
     private let sheets:[CaseClip:CaseSheet]
     let target:CaseClip
     let frames:[CasePose]
-    let start:Date
-    let dates:[Date]
+    // Panel allocation and the first layout can take more than one frame.
+    // Start the timeline when the view asks for it, after loading the artwork.
+    private(set) lazy var start = Date()
+    private(set) lazy var dates:[Date] = frames.indices.map {start.addingTimeInterval(Double($0)/Self.rate)}
+    private(set) lazy var playbackDates = dates+[start.addingTimeInterval(duration)]
     // The meters only need another redraw when a stem reaches its slot.
     // With staggered or interrupted returns, each side has its own contact.
-    let contacts:[Date]
+    private(set) lazy var contacts:[Date] = frames.indices.dropFirst().compactMap { i in
+        let landed=frames[i-1].unseated.subtracting(frames[i].unseated)
+        return landed.isEmpty ? nil : dates[i]
+    }
     var duration:TimeInterval {Double(frames.count)/Self.rate}
     var sheet:CaseSheet {sheets[frames[0].source(rightSide:false).0]!}
 
@@ -202,14 +217,6 @@ final class CaseMotion {
         self.sheets=needed
         self.target=target
         self.frames=path
-        let now=Date()
-        start=now
-        let schedule=path.indices.map {now.addingTimeInterval(Double($0)/Self.rate)}
-        dates=schedule
-        contacts=path.indices.dropFirst().compactMap { i in
-            let landed=path[i-1].unseated.subtracting(path[i].unseated)
-            return landed.isEmpty ? nil : schedule[i]
-        }
     }
     func index(at time:Date) -> Int {
         let t=max(0,min(duration,time.timeIntervalSince(start)))
@@ -239,7 +246,8 @@ final class CaseMotion {
 struct MovingCase: View {
     let motion: CaseMotion
     var body: some View {
-        TimelineView(.explicit(motion.dates)) { context in
+        // Keep the final pose on the schedule for its full frame interval.
+        TimelineView(.explicit(motion.playbackDates)) { context in
             Image(decorative:motion.image(at:context.date),scale:2)
                 .resizable().interpolation(.high).scaledToFit()
         }

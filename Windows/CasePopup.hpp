@@ -2,6 +2,7 @@
 #include <bluetoothapis.h>
 #include "CaseDetection.hpp"
 #include "CaseMotion.hpp"
+#include "FrameClock.hpp"
 #include <cstring>
 
 // Included after the tray drawing helpers so color, fonts, glyphs and DPI
@@ -71,6 +72,7 @@ struct Card {
     int outside=0,demoStep=0;
     uint64_t demoStart=0;
     motion::Track animation;
+    FrameClock clock;
     float lastOpacity=1,lastOffset=0,fromOpacity=0,fromOffset=14;
     motion::Frame frame{motion::frameCount-1};
     BYTE* pixels=nullptr;
@@ -207,12 +209,14 @@ struct Card {
         return true;
     }
     void hide() {
-        if(window) {KillTimer(window,1); KillTimer(window,2); KillTimer(window,3); ShowWindow(window,SW_HIDE);}
+        clock.stop();
+        if(window) {KillTimer(window,1); KillTimer(window,3); ShowWindow(window,SW_HIDE);}
         visible=false;closing=0;address=0;outside=0;demoStep=0;name.clear();levels={};release();
         endTrack();
     }
     void dismiss(bool fold=true,int finalMask=-1) {
         if(!visible || closing) return;
+        clock.stop();
         KillTimer(window,1);
         KillTimer(window,3);
         if(finalMask>=0 && finalMask<=3) outside=finalMask;
@@ -222,15 +226,14 @@ struct Card {
         if(!fold) endTrack();
         else if(play(motion::Clip::closing,frame)) render();
         closing=GetTickCount64();
-        if(!SetTimer(window,2,16,nullptr)) hide();
+        if(!clock.begin(window)) hide();
     }
     void step() {
-        if(!visible) return;
-        const auto now=GetTickCount64();
-        const uint64_t elapsed=now-(closing?closing:appeared);
+        uint64_t index,elapsed;
+        if(!visible || !clock.tick(index,elapsed)) return;
         const auto length=animation.length();
         if(animation.size) {
-            const auto next=animation.at(elapsed);
+            const auto next=animation.atFrame(index);
             if(!(frame==next)) {
                 const int landed=frame.unseated() & ~next.unseated();
                 frame=next;
@@ -243,14 +246,15 @@ struct Card {
         const float rest=(1-p)*(1-p)*(1-p);
         const float opacity=1-(1-fromOpacity)*rest;
         const float offset=fromOffset*rest;
-        if(closing && elapsed>=length) {
-            if(elapsed-length>=motion::fadeDuration) {hide();return;}
-            const float fade=motion::fadeProgress(elapsed-length);
+        if(closing && index>=uint64_t(animation.size)) {
+            const auto fading=elapsed>length?elapsed-length:0;
+            if(fading>=motion::fadeDuration) {hide();return;}
+            const float fade=motion::fadeProgress(fading);
             draw(opacity*(1-fade),offset+8*fade);
         } else {
             draw(opacity,offset);
-            if(!closing && p>=1 && elapsed>=length) {
-                KillTimer(window,2);
+            if(!closing && p>=1 && index>=uint64_t(animation.size)) {
+                clock.stop();
                 endTrack();
                 frame=motion::Frame::rest(outside);
             }
@@ -276,6 +280,7 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             return x>=0 && y>=0 && x<cardWidth && y<cardHeight?HTCLIENT:HTTRANSPARENT;
         }
         case WM_LBUTTONUP: case WM_CLOSE: entry->dismiss();return 0;
+        case FrameClock::ready: entry->step();return 0;
         case WM_TIMER:
             // A timer already in the queue can belong to a previous gesture.
             if(wp==1 && entry->visible && !entry->closing) {
@@ -342,7 +347,7 @@ void present(uint64_t id,const wstring& name,const battery::Levels& levels,int o
     if(!entry) for(auto& c:cards) if(c.closing) {entry=&c;break;}
     if(!entry) entry=cards[0].appeared<cards[1].appeared?&cards[0]:&cards[1];
     if(resume) {
-        KillTimer(entry->window,1); KillTimer(entry->window,2);
+        KillTimer(entry->window,1); entry->clock.stop();
         entry->closing=0;
     } else if(entry->visible) entry->hide();
     POINT pt;GetCursorPos(&pt);
@@ -370,7 +375,7 @@ void present(uint64_t id,const wstring& name,const battery::Levels& levels,int o
     entry->appeared=GetTickCount64();
     entry->draw(entry->fromOpacity,entry->fromOffset);
     ShowWindow(entry->window,SW_SHOWNOACTIVATE);
-    if(animate && !SetTimer(entry->window,2,16,nullptr)) {
+    if(animate && !entry->clock.begin(entry->window)) {
         entry->endTrack(); entry->frame=motion::Frame::rest(entry->outside); entry->render(); entry->draw(1,0);
     }
     if(!SetTimer(entry->window,1,UINT(battery::cardDuration),nullptr)) entry->hide();

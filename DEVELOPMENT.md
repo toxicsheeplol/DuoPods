@@ -1,4 +1,4 @@
-# Building and testing DuoPods 1.7
+# Building and testing DuoPods 1.7.1
 
 DuoPods has separate native clients for macOS and Windows. Each client handles two audio outputs, independent volume controls and three battery readings per pair. The [English user guide](Guide.html) explains the German interface. All artwork needed to build the apps is checked in.
 
@@ -27,6 +27,15 @@ Both clients read the public fields in Apple proximity messages of type `0x07` a
 - **Byte 8** carries the closed flag in bit 3 and a three-bit [opening counter](https://github.com/furiousMAC/continuity/blob/master/messages/proximity_pairing.md). Ignore the hinge when the byte is unavailable or the status gives no reliable in-case indication. A report that both AirPods have left the case can still update their positions. The last hinge byte may be stale.
 
 The clients filter malformed, weak and duplicate reports and use the initial samples after launch or resume as a baseline. Each pair has a short-lived position history. Hardware, firmware, range and OS filtering can hide events. A position change requires identifiable observations of the pair. If both AirPods are outside, a subsequent lid closure may be undetectable. See [Rendering and playback](Animation/README.md) for the frame layout and interruption rules.
+
+## Animation timing
+
+Each player targets 60 frames per second. The opening lasts 90 frames, a single removal or return lasts 48, and a full close lasts 36. Simultaneous movement has a three-frame stagger. Screen refresh, scheduling and power settings can affect the actual frame rate.
+
+- On macOS, each sheet is decoded into a shared sRGB bitmap before the SwiftUI timeline starts. A final timestamp keeps the last pose on screen for its entire interval. Charging indicators update on the separate contact dates.
+- On Windows, [FrameClock.hpp](Windows/FrameClock.hpp) schedules each deadline from a monotonic origin. A [high-resolution waitable timer](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw) wakes the window thread only during playback. A standard timer is available as a fallback. The clock skips missed deadlines after a stall without extending the gesture.
+- The [interactive preview](docs/motion.js) prepares the needed WebP bitmaps before starting the clock. It samples them on animation frames and tolerates small timestamp deviations around refresh boundaries. Reduced motion uses only the resting positions.
+- The [animated PNG](Animation/Preview.png) uses an explicit delay of 1/60 second for each of its 434 frames. Run `node Tests/Preview.cjs` to check the file and simulate different display refresh rates without installing a browser.
 
 ## macOS 13 and later
 

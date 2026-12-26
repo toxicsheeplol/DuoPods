@@ -10,6 +10,12 @@ constexpr int fps=60, columns=10, closeColumns=6, tile=300;
 constexpr int width=columns*tile, height=frameCount/columns*tile;
 constexpr int closeWidth=closeColumns*tile, closeHeight=closeCount/closeColumns*tile;
 constexpr uint64_t duration=frameCount*1000/fps, fadeDuration=260;
+// Compute every deadline from the same origin. Rounding each interval
+// to 16 or 17 ms would accumulate error, especially during a long opening.
+constexpr uint64_t frameTimeUs(uint64_t n) {return (n*1000000+fps-1)/fps;}
+constexpr uint64_t frameAtUs(uint64_t us) {
+    return us/1000000*fps + (us%1000000)*fps/1000000;
+}
 constexpr int cellWidth(Clip clip) {return clip==Clip::lift || clip==Clip::apart?600:300;}
 constexpr int sheetWidth(Clip clip) {return (clip==Clip::opening?columns:closeColumns)*cellWidth(clip);}
 constexpr int sheetHeight(Clip clip) {return clip==Clip::opening?height:clip==Clip::lift?2400:closeHeight;}
@@ -103,10 +109,13 @@ struct Track {
             for(int i=0;i<closeCount;++i) append(i,Clip::closing);
         }
     }
-    // A delayed WM_TIMER message must never extend the gesture.
+    // Drop late frames rather than extending a gesture.
     uint64_t length() const {return (size*1000+fps-1)/fps;}
+    Frame atFrame(uint64_t index) const {
+        return size==0 ? Frame{frameCount-1} : frames[std::min(index,uint64_t(size-1))];
+    }
     Frame at(uint64_t ms) const {
-        return size==0 ? Frame{frameCount-1} : frames[ms>=length()?size-1:int(ms*fps/1000)];
+        return atFrame(ms>=length()?uint64_t(size):ms*fps/1000);
     }
 };
 

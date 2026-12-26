@@ -186,8 +186,25 @@ import SwiftUI
     }
 
     static func motionTests() {
+        precondition(CaseMotion.rate == 60)
+        func verifyCadence(_ motion:CaseMotion,frames:Int) {
+            let dates=motion.playbackDates
+            precondition(dates.count==frames+1 && dates.first==motion.start)
+            precondition(abs(dates.last!.timeIntervalSince(motion.start)-Double(frames)/60)<0.000001)
+            for i in 0..<frames {
+                precondition(abs(dates[i+1].timeIntervalSince(dates[i])-1.0/60)<0.000001)
+                precondition(motion.index(at:dates[i])==i)
+                precondition(motion.index(at:dates[i].addingTimeInterval(1.0/120))==i)
+            }
+            precondition(motion.index(at:dates.last!)==frames-1)
+        }
         precondition(CaseMotion(reduce:true) == nil)
         guard let clip=CaseMotion(reduce:false) else {fatalError("Missing CaseMotion.png beside test executable")}
+        verifyCadence(clip,frames:90)
+        verifyCadence(CaseMotion(reduce:false,target:.lift,from:.rest([]),outside:.left)!,frames:48)
+        verifyCadence(CaseMotion(reduce:false,target:.lift,from:.rest(.both))!,frames:51)
+        verifyCadence(CaseMotion(reduce:false,target:.closing,from:.rest(.right),outside:.right)!,frames:36)
+        print("60 fps timing, first and last poses and 120 Hz sampling OK")
         precondition(CaseMotion(reduce:false)?.sheet === clip.sheet)
         precondition(clip.dates.count == 90 && clip.duration == 1.5)
         precondition(clip.index(at:clip.start.addingTimeInterval(-1)) == 0)

@@ -35,6 +35,7 @@ const opening = { file:'case-sequence', columns:10, count:90, width:300 };
 const closing = { file:'case-close', columns:6, count:36, width:300 };
 const moving = { file:'case-lift', columns:6, count:48, width:600 };
 const apart = { file:'case-apart', columns:6, count:36, width:600 };
+const fps = 60;
 const out = moving.count-1;
 let request, pose;
 let version = 0;
@@ -46,13 +47,32 @@ function load(sheet) {
   if (sheet.ready) return sheet.ready;
   const image = new Image();
   sheet.image = image;
+  image.decoding='async';
   sheet.ready = new Promise(resolve => {
-    image.onload = () => resolve(image.naturalWidth === sheet.columns*sheet.width &&
-      image.naturalHeight === sheet.count/sheet.columns*300);
+    image.onload = async () => {
+      if (image.naturalWidth!==sheet.columns*sheet.width ||
+          image.naturalHeight!==sheet.count/sheet.columns*300) return resolve(false);
+      // Start the clock only after the compressed sheet is ready for drawing.
+      try {
+        await image.decode();
+        if (typeof createImageBitmap==='function') {
+          // A prepared bitmap avoids decoding a large sheet on the first tick.
+          try {sheet.image=await createImageBitmap(image);} catch { /* use the decoded image */ }
+        }
+        resolve(true);
+      } catch {resolve(false);}
+    };
     image.onerror = () => resolve(false);
   });
   image.src = 'assets/' + sheet.file + '.webp';
   return sheet.ready;
+}
+
+// Browser timestamps can straddle the exact frame boundary by a fraction
+// of a millisecond. Leave a quarter frame of tolerance while still sampling
+// the same 60 poses per second on 60, 90, 120 and 144 Hz displays.
+function frameAt(elapsedMs) {
+  return Math.floor(elapsedMs*fps/1000+0.25);
 }
 
 // Coordinates stay in the same 600 x 300 space throughout. A half-frame
@@ -202,11 +222,19 @@ async function play(target, mask=outside) {
   const loaded=await Promise.all([...sheets].map(load));
   if (current!==version) return;
   if (loaded.includes(false)) {settle();return;}
-  let began;
+  let began, staleTicks=0;
   function tick(timestamp) {
     if (current!==version) return;
-    if (began===undefined) began=timestamp;
-    const n=Math.floor((timestamp-began)*0.06);
+    if (began===undefined) {
+      // Loading an image can leave an old vsync timestamp in the queue.
+      // Start on a fresh tick instead of skipping the first part of a lift.
+      if (performance.now()-timestamp>500/fps && staleTicks++<3) {
+        request=requestAnimationFrame(tick);
+        return;
+      }
+      began=timestamp;
+    }
+    const n=frameAt(timestamp-began);
     const frame=path[Math.min(n,path.length-1)];
     if (unseated(pose) & ~unseated(frame)) controls(unseated(frame));
     if (pose!==frame) draw(frame);
@@ -228,4 +256,3 @@ preview.addEventListener('click',e=>{
 reduced.addEventListener('change',settle);
 document.addEventListener('visibilitychange',()=>{if (document.hidden) settle();});
 play(opening);
-if (!staticOnly()) {load(moving);load(closing);load(apart);}

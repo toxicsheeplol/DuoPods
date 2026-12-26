@@ -11,9 +11,24 @@ int main() {
     using motion::Clip;
     using motion::Frame;
     motion::Track path;
+    static_assert(motion::fps==60);
+    // Every 60th deadline lands exactly on a second. Delayed wakeups
+    // skip to the right source image rather than slowing the gesture.
+    for(uint64_t n=1;n<=36000;++n) {
+        const auto due=motion::frameTimeUs(n);
+        assert(motion::frameAtUs(due)==n);
+        assert(motion::frameAtUs(due-1)==n-1);
+        const auto gap=due-motion::frameTimeUs(n-1);
+        assert(gap==16666 || gap==16667);
+        if(n%60==0) assert(due==n/60*1000000);
+    }
     const Frame open{89}, shut{0}, seated{0,Clip::closing}, closed{35,Clip::closing};
     assert(path.at(0)==open && path.length()==0);
     path.start(Clip::opening,shut);
+    for(int i=0;i<90;++i) {
+        assert(path.atFrame(motion::frameAtUs(motion::frameTimeUs(i)+500)).index==i);
+    }
+    assert(path.atFrame(UINT64_MAX)==open);
     assert(path.length()==motion::duration && path.length()==1500);
     assert(path.at(0)==shut && path.at(750).index==45 && path.at(UINT64_MAX)==open);
     path.start(Clip::closing,open);
