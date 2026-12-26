@@ -8,20 +8,46 @@
 
 int main() {
     using namespace battery;
-    static_assert(motion::at(0,false).index==89 && motion::duration==1500);
-    static_assert(motion::at(0).index==0 && motion::at(750).index==45);
-    static_assert(motion::at(1500).index==89 && motion::at(UINT64_MAX).index==89);
-    int last=-1;
-    for(unsigned ms=0;ms<=motion::duration;++ms) {
-        const auto frame=motion::at(ms);
-        assert(frame.index==last || frame.index==last+1);
-        assert(frame.x()>=0 && frame.x()+motion::tile<=motion::width);
-        assert(frame.y()>=0 && frame.y()+motion::tile<=motion::height);
-        assert(frame.x()/motion::tile + frame.y()/motion::tile*motion::columns==frame.index);
-        last=frame.index;
+    using motion::Clip;
+    using motion::Frame;
+    motion::Track path;
+    const Frame open{89}, shut{0}, seated{0,Clip::closing}, closed{35,Clip::closing};
+    assert(path.at(0)==open && path.length()==0);
+    path.start(Clip::opening,shut);
+    assert(path.length()==motion::duration && path.length()==1500);
+    assert(path.at(0)==shut && path.at(750).index==45 && path.at(UINT64_MAX)==open);
+    path.start(Clip::closing,open);
+    assert(path.length()==600 && path.at(0)==seated && path.at(599)==closed);
+    assert(path.at(UINT64_MAX)==closed && !path.opening && path.closing);
+    for(auto source:{Clip::opening,Clip::closing}) {
+        for(int i=0;i<(source==Clip::opening?90:36);++i) {
+            Frame start{i,source};
+            for(auto target:{Clip::opening,Clip::closing}) {
+                path.start(target,start);
+                assert(path.size>0 && path.size<=(target==Clip::opening?90:55));
+                const auto first=path.at(0),last=path.at(UINT64_MAX);
+                assert(first==start || (start==open && first==seated) || (start==closed && first==shut));
+                if(target==Clip::opening) assert(last==open || last==seated);
+                else assert(last==closed || last==shut);
+                auto prev=first;
+                for(uint64_t ms=0;ms<=path.length();++ms) {
+                    auto f=path.at(ms);
+                    bool a=f.clip==Clip::opening;
+                    assert(a?path.opening:path.closing);
+                    assert(f.x()>=0 && f.x()+motion::tile<=(a?motion::width:motion::closeWidth));
+                    assert(f.y()>=0 && f.y()+motion::tile<=(a?motion::height:motion::closeHeight));
+                    assert(f.x()/motion::tile + f.y()/motion::tile*f.stride()==f.index);
+                    if(f.clip==prev.clip) assert(std::abs(f.index-prev.index)<=2);
+                    else assert(f==seated && prev.clip==Clip::opening && prev.index>=87);
+                    prev=f;
+                }
+            }
+        }
     }
-    assert(last==motion::frameCount-1);
-    std::puts("Windows 90 frames, sheet bounds, elapsed time and reduced motion OK");
+    assert(motion::fadeProgress(0)==0 && motion::fadeProgress(130)==0.5f);
+    assert(motion::fadeProgress(260)==1 && motion::fadeProgress(UINT64_MAX)==1);
+    for(unsigned i=1;i<=260;++i) assert(motion::fadeProgress(i)>motion::fadeProgress(i-1));
+    std::puts("Windows 126 frames, sheet bounds, interrupted gestures and fade curve OK");
     uint8_t bytes[27]={7,25,1,0x14,0x20,0x64,0x89,0xb7,0x31};
     assert(lidMessage(bytes,27)==1);
     auto sample=decode(bytes,27);
@@ -77,6 +103,25 @@ int main() {
     assert(at(39000,0)==Action::none);
     assert(at(40000,8)==Action::close);
     first.charge={};first.time=41000;first.lid=9;
+    LidInbox inbox;
+    Signal fast{15,0x14,-40,sample,44000,2};
+    assert(inbox.put(fast));
+    fast.time+=1;
+    assert(!inbox.put(fast)); // repeated level update, one notification
+    fast.lid=10;fast.time+=30;
+    assert(!inbox.put(fast));
+    fast.lid=3;fast.time+=60;
+    assert(!inbox.put(fast));
+    auto batch=inbox.take();
+    assert(batch.size()==3 && inbox.take().empty());
+    assert(events.receive(batch[0],44100)==Action::show);
+    assert(events.receive(batch[1],44100)==Action::close);
+    assert(events.receive(batch[2],44100)==Action::show);
+    for(int i=0;i<120;++i) {
+        fast.lid=(i%2)?8:1; fast.time+=20;
+        assert(inbox.put(fast)==(i==0));
+    }
+    assert(inbox.take().size()==48);
     Nearby nearby;
     nearby.put(first);
     assert(nearby.snapshot(41000).empty() && nearby.snapshot(41000,true).size()==1);

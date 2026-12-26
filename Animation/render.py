@@ -14,13 +14,18 @@ from math import sin, cos, pi, radians, sqrt, copysign
 
 args = argparse.ArgumentParser()
 args.add_argument("--out", type=Path, default=Path("frames"))
-args.add_argument("--frames", type=int, nargs="+", default=range(90))
+args.add_argument("--frames", type=int, nargs="+")
+args.add_argument("--closing", action="store_true", help="Render the separate 36-frame close.")
 args.add_argument("--samples", type=int, default=48)
 args.add_argument("--size", type=int, default=600)
 args.add_argument("--metal", action="store_true")
 args.add_argument("--skip", action="store_true")
 args.add_argument("--scene", action="store_true")
 opt = args.parse_args(sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else sys.argv[1:])
+length = 36 if opt.closing else 90
+if opt.frames is None: opt.frames = range(length)
+if any(n < 0 or n >= length for n in opt.frames):
+    args.error(f"Choose frames between 0 and {length-1}")
 opt.out.mkdir(exist_ok=True, parents=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
@@ -289,7 +294,7 @@ def ease(t,start,end):
     t=min(1.,max(0.,(t-start)/(end-start)))
     return t*t*t*(t*(t*6-15)+10)
 
-def pose(frame):
+def opening(frame):
     # Short anticipation, opening, a light asymmetric flourish and a soft
     # settle. Identical battery notifications never restart this motion.
     t=frame/60
@@ -304,6 +309,28 @@ def pose(frame):
         twist=ease(k,.35,.814)-1.12*ease(k,.815,1.232)+.12*ease(k,1.226,1.445)
         p.location=(sign*(1.545+lift*.059),-.018-.033*lift,.427+.50*lift)
         p.rotation_euler=(radians(-1.5*lift),radians(sign*-3.2*lift),radians(sign*(5-30*twist)))
+
+def pose(frame):
+    if not opt.closing:
+        opening(frame)
+        return
+    # Keep both buds seated. Start from exactly the resting open pose.
+    # The lid picks up speed as the magnets meet. After contact the hinge
+    # stays shut while the whole case settles, ready for the panel fade.
+    opening(89)
+    if frame == 0: return
+    if frame == 35:
+        opening(0)
+        return
+    t = frame / 60
+    travel = min(1.0, t / .45)
+    arc = travel**2.25
+    closing = arc*(2-arc)
+    lid_hinge.rotation_euler.x = -radians(104.5*(1-closing))
+    rig.rotation_euler.z = radians(-15 * ease(t,0,.54))
+    follow = ease(t,.044,.503)
+    impact = ease(t,.36,.45) - ease(t,.45,.57)
+    rig.location.z = .382*follow - .042*impact
 
 cam_data=bpy.data.cameras.new("Product camera")
 cam=bpy.data.objects.new("Camera",cam_data)
@@ -332,14 +359,15 @@ softbox("Rear catchlight",(-2,5.6,4.4),7,3,545,(.9,.94,1))
 softbox("White bounce",(-.6,-5,-6),6,3,93,(.87,.906,1))
 softbox("High edge",(-2.2,-4.9,5.75),3.7,1.21,165,(1.,.992,.98))
 if opt.scene:
-    sc.frame_start=1; sc.frame_end=90
-    for frame in range(90):
+    sc.frame_start=1; sc.frame_end=length
+    for frame in range(length):
         pose(frame)
         for obj in [rig,lid_hinge]+[p for _,p in pods]:
             for path in ["location","rotation_euler"]:
                 obj.keyframe_insert(data_path=path,frame=frame+1)
-    sc.frame_set(90)
-    bpy.ops.wm.save_as_mainfile(filepath=str((opt.out/"DuoPods.blend").resolve()),compress=True)
+    sc.frame_set(length)
+    file_name="DuoPods-Close.blend" if opt.closing else "DuoPods.blend"
+    bpy.ops.wm.save_as_mainfile(filepath=str((opt.out/file_name).resolve()),compress=True)
 for frame in opt.frames:
     dest=opt.out/f"{frame:03}.png"
     if opt.skip and dest.is_file(): continue

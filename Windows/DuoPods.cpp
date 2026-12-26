@@ -69,7 +69,7 @@ wstring batteryOutput(int i) {return pairAt(i)?selected[i]:links.standby(i);}
 void updateBattery(bool visible) {
     if(!visible) batteryRequested=false;
     if(!cases::suspended && (cases::enabled || (visible && (batteryRequested || !batteryOutput(0).empty() || !batteryOutput(1).empty())))) {
-        scanner.start();
+        scanner.start(popup);
         if(visible) signals=scanner.snapshot(); else signals.clear();
     } else {
         scanner.stop();
@@ -578,6 +578,10 @@ LRESULT CALLBACK WindowProcedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 cases::suspended=false;cases::reset();updateBattery(IsWindowVisible(hwnd));
             }
             return TRUE;
+        case battery::lidReady:
+            if(cases::enabled) cases::tick();
+            else scanner.takeLids();
+            return 0;
         case WM_TIMER:
             if(job || IsWindowVisible(hwnd)) refresh();
             cases::tick();

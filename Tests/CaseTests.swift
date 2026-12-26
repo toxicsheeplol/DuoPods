@@ -86,6 +86,8 @@ import SwiftUI
         // A system power record can outlive a Bluetooth episode, including
         // the three-bit lid counter if the Mac missed eight openings.
         precondition(accept(next,111) == .present("a",CaseContent(a)))
+        precondition(accept(closed,111.1) == .close("a"))
+        precondition(accept(next,111.2) == .present("a",CaseContent(a)))
         print("Case lid messages, wake baseline, repeated signals, two cases, level updates and ambiguity OK")
     }
 
@@ -93,7 +95,7 @@ import SwiftUI
         precondition(CaseMotion(reduce:true) == nil)
         guard let clip=CaseMotion(reduce:false) else {fatalError("Missing CaseMotion.png beside test executable")}
         precondition(CaseMotion(reduce:false)?.sheet === clip.sheet)
-        precondition(clip.dates.count == 90 && CaseMotion.duration == 1.5)
+        precondition(clip.dates.count == 90 && clip.duration == 1.5)
         precondition(clip.index(at:clip.start.addingTimeInterval(-1)) == 0)
         precondition(clip.index(at:clip.start.addingTimeInterval(0.75)) == 45)
         precondition(clip.index(at:clip.start.addingTimeInterval(8)) == 89)
@@ -115,7 +117,37 @@ import SwiftUI
         precondition(poster == rgba(clip.sheet.frame(89)))
         precondition(poster != rgba(clip.sheet.frame(0)))
         precondition(poster != rgba(clip.sheet.frame(49)))
-        print("Mac 90 frames, two cards sharing one sheet, reduced motion and matching final still OK")
+        precondition(CaseMotion(reduce:true,target:.closing) == nil)
+        let close=CaseMotion(reduce:false,target:.closing)!
+        precondition(close.dates.count == 36 && close.duration == 0.6)
+        precondition(CaseMotion(reduce:false,target:.closing)?.sheet === close.sheet)
+        precondition(rgba(close.sheet.frame(0)) == poster)
+        precondition(rgba(close.sheet.frame(35)) == rgba(clip.sheet.frame(0)))
+        for (i,date) in close.dates.enumerated() {
+            precondition(close.pose(at:date) == CasePose(.closing,i))
+            let frame=close.image(at:date)
+            precondition(frame.width == 300 && frame.height == 300)
+        }
+        for source in [CaseClip.opening,.closing] {
+            for n in 0..<source.count {
+                let pose=CasePose(source,n)
+                for target in [CaseClip.opening,.closing] {
+                    let route=CasePose.route(to:target,from:pose)
+                    let begin=route.first!, end=route.last!
+                    precondition(begin == pose ||
+                        (pose == CasePose(.opening,89) && begin == CasePose(.closing,0)) ||
+                        (pose == CasePose(.closing,35) && begin == CasePose(.opening,0)))
+                    let open=(end == CasePose(.opening,89) || end == CasePose(.closing,0))
+                    let shut=(end == CasePose(.opening,0) || end == CasePose(.closing,35))
+                    precondition(target == .opening ? open : shut)
+                    precondition(route.count <= (target == .opening ? 90 : 55))
+                    for (a,b) in zip(route,route.dropFirst()) where a.clip == b.clip {
+                        precondition((1...2).contains(abs(a.index-b.index)))
+                    }
+                }
+            }
+        }
+        print("Mac shared sheets, 126 frames, matching endpoints and all gesture reversals OK")
     }
     @MainActor static func runUI() {
         let app = NSApplication.shared
@@ -152,9 +184,9 @@ import SwiftUI
         windows.handle(.present("b",two))
         windows.handle(detector.radio(CaseSignal.decode(sample(lid:0x39))!,token:tokenB,name:nil,
                                       strength:-45,pairedNames:[],now:4)!)
-        precondition(windows.count == 1)
-        RunLoop.main.run(until:Date().addingTimeInterval(CaseMotion.duration+0.35))
-        precondition(windows.activeMotions[0]==nil)
+        if motion != nil {precondition(windows.phases == [.visible,.closing])}
+        RunLoop.main.run(until:Date().addingTimeInterval(1.9))
+        precondition(windows.count == 1 && windows.activeMotions[0]==nil)
         let card = app.windows.first { $0.isVisible && $0.frame.size == CaseCard.size }!
         let point = NSPoint(x:CaseCard.size.width-28,y:CaseCard.size.height-28)
         for type in [NSEvent.EventType.leftMouseDown,.leftMouseUp] {
@@ -162,13 +194,63 @@ import SwiftUI
                                           windowNumber:card.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)!
             card.sendEvent(click)
         }
-        RunLoop.main.run(until:Date().addingTimeInterval(0.3))
+        RunLoop.main.run(until:Date().addingTimeInterval(0.1))
+        if motion != nil {
+            precondition(windows.phases == [.closing] && windows.activeMotions[0]?.target == .closing)
+        }
+        RunLoop.main.run(until:Date().addingTimeInterval(0.95))
         precondition(windows.count == 0, "Close button did not dismiss the non-activating panel")
         windows.handle(detector.radio(signal,token:tokenA,name:nil,strength:-41,pairedNames:[],now:5)!)
         precondition(windows.count == 0)
         windows.present("a",one,duration:0.4)
-        RunLoop.main.run(until:Date().addingTimeInterval(0.75))
+        RunLoop.main.run(until:Date().addingTimeInterval(0.51))
+        if motion != nil {precondition(windows.phases == [.fading] && windows.activeMotions[0]?.target != .closing)}
+        RunLoop.main.run(until:Date().addingTimeInterval(0.4))
         precondition(windows.count == 0 && HAL.current == route)
+        let quiet=CaseWindows(reduceMotion:{true})
+        quiet.present("a",one)
+        precondition(quiet.activeMotions[0]==nil)
+        quiet.handle(.close("a"))
+        precondition(quiet.count==0)
+        if motion != nil {
+            windows.present("a",one)
+            windows.present("b",two)
+            RunLoop.main.run(until:Date().addingTimeInterval(1.7))
+            windows.handle(.close("a"))
+            let first=windows.activeMotions[0]!
+            windows.handle(.close("a"))
+            windows.handle(.refresh("a",two))
+            precondition(first === windows.activeMotions[0] && windows.activeCards == [one,two])
+            windows.handle(.close("b"))
+            precondition(windows.phases == [.closing,.closing] && first.sheet === windows.activeMotions[1]?.sheet)
+            RunLoop.main.run(until:Date().addingTimeInterval(0.24))
+            windows.present("a",one)
+            precondition(windows.phases == [.visible,.closing])
+            precondition(windows.activeMotions[0]?.frames.last == CasePose(.closing,0))
+            RunLoop.main.run(until:Date().addingTimeInterval(0.48))
+            precondition(windows.phases == [.visible,.fading])
+            windows.present("b",two)
+            RunLoop.main.run(until:Date().addingTimeInterval(0.36))
+            precondition(windows.phases == [.visible,.visible])
+            let visible = app.windows.filter { $0.isVisible && $0.frame.size == CaseCard.size }
+            precondition(visible.count == 2 && visible.allSatisfy{$0.alphaValue > 0.99 && !$0.ignoresMouseEvents})
+            windows.handle(.close("b"))
+            precondition(windows.activeMotions[1]?.frames.last == CasePose(.opening,0))
+            windows.hideAll()
+            windows.present("b",two)
+            RunLoop.main.run(until:Date().addingTimeInterval(1.05))
+            precondition(windows.activeCards == [two] && HAL.current == route)
+            RunLoop.main.run(until:Date().addingTimeInterval(0.65))
+            windows.handle(.close("b"))
+            windows.present("a",one)
+            RunLoop.main.run(until:Date().addingTimeInterval(0.35))
+            let duringClose=windows.visibleFrames
+            precondition(windows.phases == [.closing,.visible])
+            precondition(!duringClose[0].intersects(duringClose[1]))
+            RunLoop.main.run(until:Date().addingTimeInterval(0.9))
+            precondition(windows.activeCards == [one] && HAL.current == route)
+            windows.hideAll()
+        }
         print("Two independent cards, focus, manual dismissal, timeout and unchanged audio OK")
     }
     // Exercise the same entry point as the manual menu item. No BLE scan or

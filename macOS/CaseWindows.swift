@@ -14,12 +14,15 @@ private final class CardHost: NSHostingView<CaseCard> {
 }
 
 final class CaseWindows {
+    enum Phase { case visible, closing, fading }
     private final class Entry {
         let key: String
         let panel: BatteryPanel
         let host: NSHostingView<CaseCard>
         var content: CaseContent
         var motion: CaseMotion?
+        var phase = Phase.visible
+        var revision = 0
         var timeout: DispatchWorkItem?
         init(key:String,content:CaseContent,motion:CaseMotion?,close:@escaping ()->Void) {
             self.key = key
@@ -45,11 +48,16 @@ final class CaseWindows {
     }
     private var entries: [Entry] = []
     private var screen: NSScreen?
-    private var reduce: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private let reduceMotion: () -> Bool
+    init(reduceMotion:@escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }) {
+        self.reduceMotion=reduceMotion
+    }
+    private var reduce: Bool { reduceMotion() }
     var count: Int {entries.count}
     var visibleFrames: [NSRect] { entries.map { $0.panel.frame } }
     var activeMotions: [CaseMotion?] {entries.map { $0.motion }}
     var activeCards: [CaseContent] {entries.map { $0.content }}
+    var phases: [Phase] {entries.map { $0.phase }}
 
     func handle(_ action:CaseEvent) {
         switch action {
@@ -61,7 +69,7 @@ final class CaseWindows {
     }
 
     private func update(_ entry:Entry,_ content:CaseContent) {
-        guard entry.content != content else {return}
+        guard entry.phase == .visible, entry.content != content else {return}
         entry.content = content
         redraw(entry)
     }
@@ -86,6 +94,9 @@ final class CaseWindows {
         let destinations = Self.positions(count:entries.count,in:visible)
         let instant = reduce
         for (i,entry) in entries.enumerated() {
+            // A second pair can arrive while the first lid is still moving.
+            // Reflow both cards until the outgoing panel owns its fade.
+            guard entry.phase != .fading else {continue}
             let frame = destinations[i], window = entry.panel
             if entry === adding {
                 window.setFrame(instant ? frame : frame.offsetBy(dx:0,dy:-14),display:false)
@@ -107,12 +118,19 @@ final class CaseWindows {
     }
     func present(_ key:String,_ content:CaseContent, duration:TimeInterval = CaseDetection.duration) {
         let entry: Entry
-        let motion=CaseMotion(reduce:reduce)
-        if let old = entries.first(where:{ $0.key == key }) {
+        let old=entries.first(where: { $0.key == key })
+        let interrupted=old?.motion?.target == .closing ? old?.motion?.pose(at:Date()) : nil
+        let motion=CaseMotion(reduce:reduce,from:interrupted)
+        if let old {
             entry = old
+            let resuming=entry.phase != .visible
+            entry.revision += 1
+            entry.phase = .visible
+            entry.panel.ignoresMouseEvents=false
             entry.content = content
             entry.motion = motion
             redraw(entry)
+            if resuming {layout()}
         } else {
             if entries.count >= 2 {dismiss(entries[0].key,animated:false)}
             if entries.isEmpty {
@@ -127,33 +145,64 @@ final class CaseWindows {
             layout(adding:entry)
         }
         if let motion {
-            DispatchQueue.main.asyncAfter(deadline:.now()+CaseMotion.duration) { [weak self,weak entry,weak motion] in
-                guard let self,let entry,let motion,entry.motion === motion else {return}
+            DispatchQueue.main.asyncAfter(deadline:.now()+motion.duration) { [weak self,weak entry,weak motion] in
+                guard let self,let entry,let motion,entry.phase == .visible,entry.motion === motion else {return}
                 entry.motion=nil
                 self.redraw(entry)
             }
         }
         entry.timeout?.cancel()
+        let revision=entry.revision
         let timeout = DispatchWorkItem { [weak self,weak entry] in
-            guard let self,let entry,self.entries.contains(where:{$0 === entry}) else {return}
-            self.dismiss(key)
+            guard let self,let entry,entry.revision == revision,entry.phase == .visible else {return}
+            // A timer says nothing about the lid. Just fade the card.
+            self.fade(entry)
         }
         entry.timeout = timeout
         DispatchQueue.main.asyncAfter(deadline:.now()+duration,execute:timeout)
     }
 
     func dismiss(_ key:String, animated:Bool = true) {
-        guard let i = entries.firstIndex(where:{ $0.key == key }) else {return}
-        let entry = entries.remove(at:i)
+        guard let entry=entries.first(where:{ $0.key == key }) else {return}
+        if !animated || reduce {remove(entry);return}
+        guard entry.phase == .visible else {return}
+        entry.revision += 1
         entry.timeout?.cancel()
-        let panel = entry.panel
-        if !animated || reduce {panel.orderOut(nil)}
-        else {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.15
-                panel.animator().alphaValue = 0
-            } completionHandler: {panel.orderOut(nil)}
+        entry.panel.ignoresMouseEvents=true
+        let previous=entry.motion?.pose(at:Date())
+        guard let motion=CaseMotion(reduce:reduce,target:.closing,from:previous) else {
+            fade(entry)
+            return
         }
+        entry.phase = .closing
+        entry.motion=motion
+        redraw(entry)
+        DispatchQueue.main.asyncAfter(deadline:.now()+motion.duration) { [weak self,weak entry,weak motion] in
+            guard let self,let entry,let motion,entry.phase == .closing,entry.motion === motion else {return}
+            self.fade(entry)
+        }
+    }
+    private func fade(_ entry:Entry) {
+        if reduce {remove(entry);return}
+        entry.phase = .fading
+        let revision=entry.revision
+        let panel = entry.panel
+        panel.ignoresMouseEvents=true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration=CaseMotion.fadeDuration
+            context.timingFunction=CAMediaTimingFunction(name:.easeInEaseOut)
+            panel.animator().alphaValue=0
+            panel.animator().setFrame(panel.frame.offsetBy(dx:0,dy:-8),display:true)
+        } completionHandler: { [weak self,weak entry] in
+            guard let self,let entry,entry.revision == revision,entry.phase == .fading else {return}
+            self.remove(entry)
+        }
+    }
+    private func remove(_ entry:Entry) {
+        guard let index=entries.firstIndex(where:{$0===entry}) else {return}
+        entries.remove(at:index)
+        entry.timeout?.cancel()
+        entry.panel.orderOut(nil)
         if entries.isEmpty {screen = nil} else {layout()}
     }
     func showOnly(_ cards:[(String,CaseContent)]) {

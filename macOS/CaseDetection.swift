@@ -189,7 +189,9 @@ struct CaseDetection {
         let first = lid.counter == nil || now - (lid.lastSignal ?? -.infinity) > 90
         let changed = !first && lid.counter != signal.counter
         let newEpisode = lid.closed || changed || (first && age > Self.duration)
-        let present = newEpisode && now-boot >= 1.2 && age > 0.65
+        // A confirmed close followed by an open is a real new gesture,
+        // including a quick reversal while the card is still on screen.
+        let present = newEpisode && now-boot >= 1.2 && (lid.closed || age > 0.65)
         lid.closed = false
         lid.counter = signal.counter
         lid.lastSeen = now

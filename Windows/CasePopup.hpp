@@ -15,29 +15,35 @@ bool enabled=true, suspended=false;
 battery::LidHistory history;
 uint64_t restartAt=0;
 
-// Only the two live animations hold a reference. A row is copied into a
-// 300-pixel view without repeatedly decoding the full 10 by 9 PNG.
+// Keep decoded sheets only while a card is playing. Concurrent cards
+// share the same pixels, including during a reversal.
 struct Sheet {
     std::vector<BYTE> pixels;
-    static std::shared_ptr<Sheet> load() {
-        static std::weak_ptr<Sheet> cache;
+    int width=0;
+    static std::shared_ptr<Sheet> load(motion::Clip clip) {
+        static std::weak_ptr<Sheet> opening,closing;
+        const bool open=clip==motion::Clip::opening;
+        auto& cache=open?opening:closing;
         if(auto held=cache.lock()) return held;
         ComPtr<IStream> stream;
         std::unique_ptr<Image> png;
-        loadArt(GetModuleHandleW(nullptr),103,stream,png);
-        if(!png || png->GetWidth()!=motion::width || png->GetHeight()!=motion::height) return {};
+        loadArt(GetModuleHandleW(nullptr),open?103:104,stream,png);
+        const int w=open?motion::width:motion::closeWidth;
+        const int h=open?motion::height:motion::closeHeight;
+        if(!png || png->GetWidth()!=UINT(w) || png->GetHeight()!=UINT(h)) return {};
         auto sheet=std::make_shared<Sheet>();
-        sheet->pixels.resize(motion::width*motion::height*4);
-        Bitmap atlas(motion::width,motion::height,motion::width*4,PixelFormat32bppPARGB,sheet->pixels.data());
+        sheet->width=w;
+        sheet->pixels.resize(w*h*4);
+        Bitmap atlas(w,h,w*4,PixelFormat32bppPARGB,sheet->pixels.data());
         Graphics g(&atlas);
         g.SetCompositingMode(CompositingModeSourceCopy);
-        if(g.DrawImage(png.get(),0,0,motion::width,motion::height)!=Ok) return {};
+        if(g.DrawImage(png.get(),0,0,w,h)!=Ok) return {};
         cache=sheet;
         return sheet;
     }
     void paint(Graphics& g,motion::Frame f,const RectF& bounds) {
-        auto first=pixels.data()+4*(f.y()*motion::width+f.x());
-        Bitmap cell(motion::tile,motion::tile,motion::width*4,PixelFormat32bppPARGB,first);
+        auto first=pixels.data()+4*(f.y()*width+f.x());
+        Bitmap cell(motion::tile,motion::tile,width*4,PixelFormat32bppPARGB,first);
         g.DrawImage(&cell,bounds);
     }
 };
@@ -55,7 +61,9 @@ struct Card {
     HBITMAP image=nullptr;
     HGDIOBJ original=nullptr;
     SIZE size{};
-    std::shared_ptr<Sheet> sheet;
+    std::shared_ptr<Sheet> opening,closingSheet;
+    motion::Track animation;
+    float lastOpacity=1,lastOffset=0,fromOpacity=0,fromOffset=14;
     motion::Frame frame{motion::frameCount-1};
     BYTE* pixels=nullptr;
     std::vector<BYTE> background;
@@ -76,6 +84,7 @@ struct Card {
         g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
         g.ScaleTransform(dpi,dpi);g.TranslateTransform(float(pad),float(pad));
         const RectF area(95,42,146,146);
+        auto& sheet=frame.clip==motion::Clip::opening?opening:closingSheet;
         if(sheet) sheet->paint(g,frame,area);
         else if(caseArt) g.DrawImage(caseArt.get(),area);
         else if(pods) g.DrawImage(pods.get(),RectF(86,60,164,109));
@@ -104,7 +113,7 @@ struct Card {
         original=SelectObject(layer,image);
         pixels=static_cast<BYTE*>(data);
         renderBase();
-        if(sheet) saveBackground();
+        if(animation.size) saveBackground();
         drawProduct();
     }
     void renderBase() {
@@ -150,6 +159,7 @@ struct Card {
     }
     void draw(float opacity,float offset) {
         if(!layer || !window) return;
+        lastOpacity=opacity; lastOffset=offset;
         POINT origin{},position{x,y+LONG(std::lround(offset*dpi))};
         BLENDFUNCTION blend{AC_SRC_OVER,0,BYTE(std::clamp(opacity,0.f,1.f)*255.f),AC_SRC_ALPHA};
         UpdateLayeredWindow(window,nullptr,&position,&size,layer,&origin,0,&blend,ULW_ALPHA);
@@ -158,37 +168,63 @@ struct Card {
         BOOL animate=TRUE;
         return !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animate,0) || animate;
     }
+    void endTrack() {
+        animation={};
+        opening.reset();
+        closingSheet.reset();
+        std::vector<BYTE>().swap(background);
+    }
+    bool play(motion::Clip target,motion::Frame start) {
+        animation.start(target,start);
+        opening=animation.opening?Sheet::load(motion::Clip::opening):nullptr;
+        closingSheet=animation.closing?Sheet::load(motion::Clip::closing):nullptr;
+        if((animation.opening && !opening) || (animation.closing && !closingSheet)) {
+            endTrack();
+            return false;
+        }
+        frame=animation.at(0);
+        return true;
+    }
     void hide() {
         if(window) {KillTimer(window,1); KillTimer(window,2); ShowWindow(window,SW_HIDE);}
         visible=false;closing=0;address=0;name.clear();levels={};release();
-        sheet.reset();std::vector<BYTE>().swap(background);
+        endTrack();
     }
-    void dismiss() {
+    void dismiss(bool fold=true) {
         if(!visible || closing) return;
         KillTimer(window,1);
         if(!motion()) {hide();return;}
+        fromOpacity=lastOpacity; fromOffset=lastOffset;
+        // A timeout does not mean the lid closed. Fade the current pixels.
+        if(!fold) endTrack();
+        else if(play(motion::Clip::closing,frame)) render();
         closing=GetTickCount64();
         if(!SetTimer(window,2,16,nullptr)) hide();
     }
     void step() {
+        if(!visible) return;
         const auto now=GetTickCount64();
-        if(closing) {
-            const float p=(now-closing)/150.f;
-            if(p>=1) hide();
-            else draw(1-p,4*p);
+        const uint64_t elapsed=now-(closing?closing:appeared);
+        const auto length=animation.length();
+        if(animation.size) {
+            const auto next=animation.at(elapsed);
+            if(!(frame==next)) {frame=next; drawProduct();}
+        }
+        const auto entering=closing?std::min(elapsed,length):elapsed;
+        const float p=std::min(1.f,entering/230.f);
+        const float rest=(1-p)*(1-p)*(1-p);
+        const float opacity=1-(1-fromOpacity)*rest;
+        const float offset=fromOffset*rest;
+        if(closing && elapsed>=length) {
+            if(elapsed-length>=motion::fadeDuration) {hide();return;}
+            const float fade=motion::fadeProgress(elapsed-length);
+            draw(opacity*(1-fade),offset+8*fade);
         } else {
-            const uint64_t elapsed=now-appeared;
-            const float p=std::min(1.f,elapsed/230.f);
-            const float rest=(1-p)*(1-p)*(1-p);
-            auto next=motion::at(elapsed);
-            if(sheet && next.index!=frame.index) {
-                frame=next;
-                drawProduct();
-            }
-            draw(1-rest,14*rest);
-            if(p>=1 && (!sheet || elapsed>=motion::duration)) {
+            draw(opacity,offset);
+            if(!closing && p>=1 && elapsed>=length) {
                 KillTimer(window,2);
-                sheet.reset();std::vector<BYTE>().swap(background);
+                endTrack();
+                frame={motion::frameCount-1};
             }
         }
     }
@@ -204,6 +240,7 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     if(entry) switch(msg) {
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
         case WM_NCHITTEST: {
+            if(entry->closing) return HTTRANSPARENT;
             POINT p={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
             ScreenToClient(hwnd,&p);
             const float x=p.x/entry->dpi-pad,y=p.y/entry->dpi-pad;
@@ -212,7 +249,12 @@ LRESULT CALLBACK procedure(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         }
         case WM_LBUTTONUP: case WM_CLOSE: entry->dismiss();return 0;
         case WM_TIMER:
-            if(wp==1) entry->dismiss();
+            // A timer already in the queue can belong to a previous gesture.
+            if(wp==1 && entry->visible && !entry->closing) {
+                const auto age=GetTickCount64()-entry->appeared;
+                if(age>=battery::cardDuration || !SetTimer(hwnd,1,UINT(battery::cardDuration-age),nullptr))
+                    entry->dismiss(false);
+            }
             if(wp==2) entry->step();
             return 0;
         case WM_ERASEBKGND:return 1;
@@ -257,7 +299,7 @@ void layout(Card* adding) {
         c.x=(r.left+r.right)/2+dx-int((cardWidth/2+pad)*c.dpi);
         c.y=r.bottom-dy-int((cardHeight+pad+26)*c.dpi);
         c.render();
-        if(&c!=adding) c.draw(1,0);
+        if(&c!=adding) c.draw(c.lastOpacity,c.lastOffset);
         ++index;
     }
 }
@@ -265,29 +307,39 @@ void present(uint64_t id,const wstring& name,const battery::Levels& levels) {
     if(suspended) return;
     Card* entry=nullptr;
     for(auto& c:cards) if(c.visible && c.address==id) entry=&c;
-    if(!entry) for(auto& c:cards) if(!c.visible || c.closing) {entry=&c;break;}
+    const bool resume=entry && entry->closing;
+    if(!entry) for(auto& c:cards) if(!c.visible) {entry=&c;break;}
+    if(!entry) for(auto& c:cards) if(c.closing) {entry=&c;break;}
     if(!entry) entry=cards[0].appeared<cards[1].appeared?&cards[0]:&cards[1];
-    if(entry->visible) entry->hide();
+    if(resume) {
+        KillTimer(entry->window,2);
+        entry->closing=0;
+    } else if(entry->visible) entry->hide();
     POINT pt;GetCursorPos(&pt);
     if(!entry->window) {
         entry->window=CreateWindowExW(WS_EX_LAYERED|WS_EX_NOACTIVATE|WS_EX_TOPMOST|WS_EX_TOOLWINDOW,
             className,L"DuoPods",WS_POPUP,pt.x,pt.y,1,1,nullptr,nullptr,GetModuleHandleW(nullptr),entry);
         if(!entry->window) return;
     }
-    SetWindowPos(entry->window,HWND_TOPMOST,pt.x,pt.y,1,1,SWP_NOACTIVATE);
+    if(!resume) SetWindowPos(entry->window,HWND_TOPMOST,pt.x,pt.y,1,1,SWP_NOACTIVATE);
     entry->dpi=GetDpiForWindow(entry->window)/96.f;
     entry->address=id; entry->visible=true;entry->name=name;entry->levels=levels;
     SetWindowTextW(entry->window,name.c_str());
     palette();
     const bool animate=Card::motion();
-    entry->sheet=animate?Sheet::load():nullptr;
-    entry->frame=motion::at(0,animate);
+    const auto start=resume && entry->animation.size?entry->frame:motion::Frame{};
+    if(!animate || !entry->play(motion::Clip::opening,start)) {
+        entry->endTrack();
+        entry->frame={motion::frameCount-1};
+    }
+    entry->fromOpacity=!animate?1.f:(resume?entry->lastOpacity:0.f);
+    entry->fromOffset=!animate?0.f:(resume?entry->lastOffset:14.f);
     layout(entry);
     entry->appeared=GetTickCount64();
-    entry->draw(animate?0.f:1.f,animate?14.f:0.f);
+    entry->draw(entry->fromOpacity,entry->fromOffset);
     ShowWindow(entry->window,SW_SHOWNOACTIVATE);
     if(animate && !SetTimer(entry->window,2,16,nullptr)) {
-        entry->sheet.reset(); entry->render(); entry->draw(1,0);
+        entry->endTrack(); entry->frame={motion::frameCount-1}; entry->render(); entry->draw(1,0);
     }
     if(!SetTimer(entry->window,1,UINT(battery::cardDuration),nullptr)) entry->hide();
 }
@@ -336,13 +388,13 @@ void tick() {
     if(!scanner.available()) {
         const auto now=GetTickCount64();
         if(now>=restartAt) {
-            scanner.stop();scanner.start();
+            scanner.stop();scanner.start(popup);
             restartAt=now+15000;
             history.reset(now);
         }
         return;
     }
-    for(const auto& item:scanner.snapshot(true)) {
+    for(const auto& item:scanner.takeLids()) {
         const auto now=GetTickCount64();
         if(item.lid<0) continue;
         const auto title=battery::openCaseTitle(item,links,now,pairedFamily);
@@ -356,7 +408,7 @@ void tick() {
                 for(auto& c:cards) if(c.visible && !c.closing && c.address==item.address &&
                     (c.name!=title || !equal(c.levels,item.charge))) {
                     if(c.name!=title) { c.name=title; SetWindowTextW(c.window,title.c_str()); }
-                    c.levels=item.charge;c.render();c.draw(1,0);
+                    c.levels=item.charge;c.render();c.draw(c.lastOpacity,c.lastOffset);
                 }
                 break;
             case battery::Action::close:

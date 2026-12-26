@@ -73,12 +73,25 @@ constexpr GUID agileIID={0x94ea2b94,0xe9cc,0x49e0,{0xc0,0xff,0xee,0x64,0xca,0x8f
 }
 
 // Callbacks may be delivered concurrently and in flight when the UI closes.
-// A handler owns its data and has no pointer to the window or the audio job.
+// The handler owns its data. It posts an empty notification to the UI
+// thread, never a data pointer. Detach the handle before stopping WinRT.
+constexpr UINT lidReady=WM_APP+5;
 class Listener final:public abi::Received {
     volatile LONG refs=1;
     std::mutex guard;
     Nearby nearby;
+    LidInbox lids;
+    HWND notify;
 public:
+    explicit Listener(HWND target):notify(target) {}
+    void detach() {
+        std::lock_guard<std::mutex> lock(guard);
+        notify=nullptr;
+    }
+    Signals takeLids() {
+        std::lock_guard<std::mutex> lock(guard);
+        return lids.take();
+    }
     ULONG STDMETHODCALLTYPE AddRef() override {return InterlockedIncrement(&refs);}
     ULONG STDMETHODCALLTYPE Release() override {
         ULONG left=InterlockedDecrement(&refs);
@@ -118,6 +131,7 @@ public:
             Signal value{addr,b[3],strength,decode(b,size),GetTickCount64(),lidMessage(b,size)};
             std::lock_guard<std::mutex> lock(guard);
             nearby.put(value);
+            if(notify && lids.put(value)) PostMessageW(notify,lidReady,0,0);
         }
         return S_OK;
     }
@@ -136,7 +150,7 @@ public:
         INT32 status=0;
         return watcher && SUCCEEDED(watcher->get_Status(&status)) && status==1;
     }
-    void start() {
+    void start(HWND target) {
         if(attempted) return;
         attempted=true;
         const wchar_t name[]=L"Windows.Devices.Bluetooth.Advertisement.BluetoothLEAdvertisementWatcher";
@@ -147,18 +161,21 @@ public:
         WindowsDeleteString(key);
         if(FAILED(hr) || !obj || FAILED(obj->QueryInterface(abi::watcherIID,
             reinterpret_cast<void**>(watcher.GetAddressOf()))) || !watcher) return;
-        handler.Attach(new Listener);
+        handler.Attach(new Listener(target));
         if(FAILED(watcher->add_Received(handler.Get(),&token))) {
             handler.Reset(); watcher.Reset();return;
         }
         // Default mode is passive. Never initiate pairing or send data to a device.
         if(FAILED(watcher->Start())) {
+            handler->detach();
             watcher->remove_Received(token);handler.Reset();watcher.Reset();
         }
     }
     Signals snapshot(bool withLid=false) {return handler && available()?handler->snapshot(withLid):Signals{};}
+    Signals takeLids() {return handler?handler->takeLids():Signals{};}
     void stop() {
         if(watcher) {
+            handler->detach();
             watcher->remove_Received(token);watcher->Stop();
             watcher.Reset();handler.Reset();
         }

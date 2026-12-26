@@ -11,8 +11,8 @@
   <meta property="og:url" content="https://toxicsheeplol.github.io/DuoPods/">
   <title>DuoPods · Zwei Paar AirPods an Mac und PC</title>
   <link rel="icon" href="assets/icon.png">
-  <link rel="stylesheet" href="style.css">
-  <script defer src="motion.js"></script>
+  <link rel="stylesheet" href="style.css?v=1.6">
+  <script defer src="motion.js?v=1.6"></script>
 </head>
 <body>
   <a class="skip" href="#downloads">Zu den Downloads</a>
@@ -33,23 +33,24 @@
           <h1>Ein Ton.<br><span>Zwei Paare.</span></h1>
           <p>Hört mit zwei Paar AirPods gleichzeitig am Mac oder Windows-PC. Die Lautstärke regelt ihr für jedes Paar einzeln.</p>
           <div class="actions" id="downloads">
-            <a class="button mac" href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.5.0/DuoPods-Mac.zip">
+            <a class="button mac" href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.6.0/DuoPods-Mac.zip">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.2" y="4.3" width="17.6" height="12.5" rx="1.7"/><path d="M1.5 19.1h21"/></svg>Für Mac laden
             </a>
-            <a class="button win" href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.5.0/DuoPods.exe">
+            <a class="button win" href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.6.0/DuoPods.exe">
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 2h9.2v9.2H2zm10.8 0H22v9.2h-9.2zM2 12.8h9.2V22H2zm10.8 0H22V22h-9.2z"/></svg>Für Windows laden
             </a>
           </div>
-          <p class="meta">Version 1.5 <span>·</span> macOS 13+ <span>·</span> Windows 10/11 (x64)</p>
+          <p class="meta">Version 1.6 <span>·</span> macOS 13+ <span>·</span> Windows 10/11 (x64)</p>
           <a class="details-link" href="#installation">Hinweise zur Installation und Signatur <span aria-hidden="true">↓</span></a>
         </div>
         <figure aria-label="Vorschau des Case-Pop-ups mit Beispielwerten">
           <div class="halo" aria-hidden="true"><i></i><i></i><i></i></div>
           <div class="preview">
+            <img class="rest" src="assets/case-closed.webp" width="300" height="300" alt="">
             <div class="popup" id="case-card">
               <strong class="name">AirPods Pro von Alex</strong>
               <button type="button" class="close" aria-label="Vorschau schließen" hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.65" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button>
-              <div class="product"><img id="still" src="assets/case.png" alt="AirPods Pro im aufgeklappten Ladecase" width="300" height="300"><canvas id="clip" width="300" height="300" hidden role="img" aria-label="Das Case öffnet sich und beide AirPods drehen sich leicht."></canvas></div>
+              <div class="product"><img id="still" src="assets/case.png" alt="AirPods Pro im aufgeklappten Ladecase" width="300" height="300"><canvas id="clip" width="300" height="300" hidden role="img" aria-label="Die AirPods drehen sich beim Öffnen leicht. Beim Schließen senkt sich der Deckel."></canvas></div>
               <div class="meters">
                 <div>
                   <span class="meter" style="--level:94%"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M6.4 4c-3 1-3.6 5-2.2 7.3 1.2 2 3.8 2.8 6.5 3l2.2 9a2 2 0 0 0 3.9-1L15 14c2-.6 2.9-2 2.8-4.1-.3-4.4-6.1-7.9-11.4-5.9Zm-1 3.6c.4-.8 2-1.6 3.9-1.2.9.2.8 1.6-.1 1.6-1.1-.1-1.9.2-2.5.7-.8.5-1.8-.2-1.3-1.1ZM19 8.8c1.8-.1 3.4 0 4 2 .7 2.1-1.4 3.4-4.7 2.9.9-1.7 1.2-3.5.7-4.9Z"/></svg></span>
@@ -66,7 +67,7 @@
               </div>
             </div>
           </div>
-          <figcaption><button type="button" class="replay" hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="M4.6 6a7.1 7.1 0 1 1-1.5 5M1.9 2.3v5h5"/></svg><span>Animation wiederholen</span></button><span class="no-js">Pop-up mit Beispielwerten</span></figcaption>
+          <figcaption><button type="button" class="replay" aria-controls="case-card" aria-expanded="true" hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="M4 7l6 6 6-6"/></svg><span>Case schließen</span></button><span class="no-js">Pop-up mit Beispielwerten</span></figcaption>
         </figure>
       </div>
     </section>
@@ -87,14 +88,15 @@
         <details id="installation"><summary>Was muss ich beim Installieren beachten?</summary>
           <p><strong>Mac</strong> · Entpacke die ZIP-Datei und öffne DuoPods.app. Die App für Apple Silicon und Intel ist lokal signiert und nicht von Apple notarisiert. macOS kann das Öffnen blockieren. Für die automatische Deckelerkennung benötigt DuoPods Bluetooth-Zugriff.</p>
           <p><strong>Windows</strong> · DuoPods.exe ist eine portable, unsignierte Anwendung für Windows 10 ab Version 1809 und Windows 11 auf x64. Windows kann eine Warnung anzeigen. Der Windows-Build wurde auf einem Mac erstellt. Ein Laufzeittest auf Windows steht noch aus.</p>
-          <p>Unter <a href="https://github.com/toxicsheeplol/DuoPods/releases/tag/v1.5.0">Version 1.5 auf GitHub</a> findest du die Dateien, Prüfsummen und die vollständige Anleitung.</p>
+          <p>Unter <a href="https://github.com/toxicsheeplol/DuoPods/releases/tag/v1.6.0">Version 1.6 auf GitHub</a> findest du die Dateien, Prüfsummen und die vollständige Anleitung.</p>
         </details>
-        <details><summary>Wann erscheint das Case-Pop-up?</summary>
-          <p>Öffne das Ladecase mit mindestens einem eingesetzten AirPod neben dem Computer. Sobald DuoPods die Öffnung erkennt, erscheint die Karte für acht Sekunden. Die beiden AirPods und das Case haben eigene Akkuringe. Ein grüner Blitz kennzeichnet einen Ladevorgang. Ein Strich steht für einen fehlenden Wert, ≈ für eine Näherung.</p>
+        <details><summary>Wann öffnet und schließt sich das Pop-up?</summary>
+          <p>Öffne das Ladecase mit mindestens einem eingesetzten AirPod neben dem Computer. Sobald DuoPods die Öffnung erkennt, erscheint die Karte. Die beiden AirPods und das Case haben eigene Akkuringe. Ein grüner Blitz kennzeichnet einen Ladevorgang. Ein Strich steht für einen fehlenden Wert, ≈ für eine Näherung.</p>
+          <p>Wenn DuoPods das Zuklappen erkennt oder du auf × klickst, schließt sich zuerst der Deckel. Anschließend blendet sich die Karte sanft aus. Öffnest du das Case gleich wieder, kehrt die Bewegung um. Ohne Schließsignal blendet DuoPods die Karte nach acht Sekunden aus.</p>
           <p>Die Deckelmeldung hängt von Modell, System und Bluetooth-Adapter ab. Die Erkennung wurde mit simulierten Meldungen geprüft. Unter Windows ordnest du die Signale über die Akkuringe zu. „In der Nähe“ kann auch ein fremdes Case sein.</p>
         </details>
         <details><summary>Kann ich die Animation ausschalten?</summary>
-          <p>Aktiviere auf dem Mac „Bewegung reduzieren“ oder deaktiviere unter Windows die Animationseffekte. Das offene Case erscheint dann sofort. Über „…“ kannst du die Automatik ausschalten und die Karte jederzeit manuell aufrufen.</p>
+          <p>Aktiviere auf dem Mac „Bewegung reduzieren“ oder deaktiviere unter Windows die Animationseffekte. Die Karte erscheint und verschwindet dann ohne Animation. Über „…“ kannst du die Automatik ausschalten und die Karte jederzeit manuell aufrufen.</p>
         </details>
         <details><summary>Funktioniert das mit jedem Bluetooth-Adapter?</summary>
           <p>Beide Paare müssen gleichzeitig als Audioausgänge verfügbar sein. Prüfe das vor dem Start in den Toneinstellungen. Der Ton kann bei einem Paar leicht verzögert ankommen. Bei manchen Treibern beeinflussen sich die Lautstärkeregler gegenseitig. Manche geschützten Inhalte lassen sich unter Windows nicht weiterleiten. Ein gemeinsamer Hörtest mit zwei physischen Paaren steht aus.</p>

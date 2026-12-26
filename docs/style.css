@@ -68,8 +68,12 @@ figure{position:relative;display:grid;justify-items:center;isolation:isolate;tra
 .halo i:nth-child(2){width:111%;opacity:.68}
 .halo i:nth-child(3){width:132%;opacity:.43}
 .preview{width:min(78%,390px);aspect-ratio:336/286;position:relative;container-type:inline-size}
-.popup{position:absolute;inset:0;display:grid;grid-template-rows:8cqw 43.45cqw auto;padding:4.7cqw 0 5.3cqw;border:1px solid var(--rim);border-radius:8.2cqw;background:var(--card);box-shadow:var(--shadow);text-align:center;transition:opacity .24s,transform .24s}
-.popup.closed{opacity:0;transform:translateY(12px) scale(.96);pointer-events:none}
+.popup{position:absolute;inset:0;display:grid;grid-template-rows:8cqw 43.45cqw auto;padding:4.7cqw 0 5.3cqw;border:1px solid var(--rim);border-radius:8.2cqw;background:var(--card);box-shadow:var(--shadow);text-align:center;transition:opacity .26s ease-in-out,transform .26s ease-in-out}
+.popup.closed{opacity:0;transform:translateY(8px);pointer-events:none}
+.popup[inert]{pointer-events:none}
+.rest{position:absolute;width:52%;height:auto;inset:0;margin:auto;opacity:0;pointer-events:none;filter:drop-shadow(0 5cqw 6cqw #1929502b)}
+.preview.idle .rest{opacity:1;transition:opacity .22s .26s}
+.preview.idle{cursor:pointer}
 .name{font-size:5.48cqw;letter-spacing:-.033em;font-weight:650;align-self:center}
 .close{position:absolute;display:grid;place-items:center;right:4.7cqw;top:4.7cqw;width:7.25cqw;height:7.25cqw;background:var(--inset);color:var(--muted);border-radius:50%}
 .close::before{content:"";position:absolute;inset:-6px;border-radius:50%}.close:hover{color:var(--fg)}
@@ -85,7 +89,8 @@ figure{position:relative;display:grid;justify-items:center;isolation:isolate;tra
 .meters small{display:block;font-weight:500;color:var(--muted);font-size:3.55cqw;letter-spacing:-.01em;margin-top:.7cqw}
 figcaption{height:46px;color:var(--muted);font-size:14px;line-height:22px;margin-top:27px}
 .replay{gap:7px;letter-spacing:-.013em;min-height:42px;font-weight:560}
-.replay svg{width:18px;height:18px}
+.replay svg{width:18px;height:18px;transition:transform .26s ease-in-out}
+.replay[aria-expanded="false"] svg{transform:rotate(180deg)}
 .setup{display:grid;align-items:center;grid-template-columns:48% 52%;padding:100px 0 120px;border-top:1px solid var(--line)}
 picture{margin-left:7%;width:72%}
 picture img{width:100%;height:auto;border-radius:6.1%;box-shadow:var(--shadow);border:1px solid var(--line)}

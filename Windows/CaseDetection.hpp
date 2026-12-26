@@ -26,6 +26,33 @@ std::wstring openCaseTitle(const Signal& item,const Links& links,uint64_t now,Pa
     return std::wstring(model(item.kind))+L" · In der Nähe";
 }
 
+// Keep successive state changes even if the UI is busy drawing a frame.
+// Ordinary battery snapshots still need only the most recent signal.
+class LidInbox {
+    Signals pending;
+public:
+    bool put(const Signal& value) {
+        if(value.lid<0 || value.lid>15 || !value.address || !model(value.kind) ||
+            (value.lid<8 && !value.charge.any())) return false;
+        for(auto it=pending.rbegin();it!=pending.rend();++it) {
+            if(it->address!=value.address || it->kind!=value.kind) continue;
+            if(it->time>=value.time) return false;
+            if(it->lid!=value.lid) break;
+            *it=value;
+            return false;
+        }
+        const bool notify=pending.empty();
+        if(pending.size()>=48) pending.erase(pending.begin());
+        pending.push_back(value);
+        return notify;
+    }
+    Signals take() {
+        Signals result;
+        result.swap(pending);
+        return result;
+    }
+};
+
 class LidHistory {
     struct Entry {
         uint64_t address=0;
@@ -62,7 +89,7 @@ public:
         // First samples after launch or resume are baselines, not events.
         // A second packet must never extend the life of an existing card.
         if(prior!=item.lid && item.time-enabledAt>=1200 &&
-            (hit->shown==0 || item.time-hit->shown>650)) {
+            (prior>=8 || hit->shown==0 || item.time-hit->shown>650)) {
             hit->shown=item.time;
             return Action::show;
         }
