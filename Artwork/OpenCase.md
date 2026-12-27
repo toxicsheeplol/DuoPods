@@ -6,7 +6,7 @@ The pop-up uses original 3D geometry from [render.py](../Animation/render.py). B
 | --- | --- | --- | --- |
 | `CaseMotion.png` | 300 × 300 | 10 × 9 | Lid opens and both AirPods turn gently. |
 | `CaseClose.png` | 300 × 300 | 6 × 6 | Lid closes with the AirPods inside. |
-| `CaseLift.png` | 600 × 300 | 6 × 8 | Each AirPod clears the rim and settles beside the case. Reverse playback returns it. |
+| `CaseLift.png` | 600 × 300 | 6 × 9 | Each AirPod clears the rim and settles beside the case. Reverse playback returns it. |
 | `CaseApart.png` | 600 × 300 | 6 × 6 | Lid closes with the AirPods outside. |
 | `OpenCase.png` | 300 × 300 | 1 × 1 | Open case with both AirPods inside. |
 | `CaseRest.png` | 600 × 300 | 1 × 3 | Resting positions with the left, right or both AirPods outside, in that order. |

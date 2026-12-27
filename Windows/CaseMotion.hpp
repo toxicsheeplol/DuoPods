@@ -5,7 +5,7 @@
 
 namespace motion {
 enum class Clip {opening,closing,lift,apart};
-constexpr int frameCount=90, closeCount=36, liftCount=48, out=liftCount-1;
+constexpr int frameCount=90, closeCount=36, liftCount=54, out=liftCount-1;
 constexpr int fps=60, columns=10, closeColumns=6, tile=300;
 constexpr int width=columns*tile, height=frameCount/columns*tile;
 constexpr int closeWidth=closeColumns*tile, closeHeight=closeCount/closeColumns*tile;
@@ -18,11 +18,11 @@ constexpr uint64_t frameAtUs(uint64_t us) {
 }
 constexpr int cellWidth(Clip clip) {return clip==Clip::lift || clip==Clip::apart?600:300;}
 constexpr int sheetWidth(Clip clip) {return (clip==Clip::opening?columns:closeColumns)*cellWidth(clip);}
-constexpr int sheetHeight(Clip clip) {return clip==Clip::opening?height:clip==Clip::lift?2400:closeHeight;}
+constexpr int sheetHeight(Clip clip) {return clip==Clip::opening?height:clip==Clip::lift?liftCount/closeColumns*tile:closeHeight;}
 struct Frame {
     int index=0;
     Clip clip=Clip::opening;
-    int left=0,right=0; // 0 seated, 47 outside, 1..46 in motion
+    int left=0,right=0; // 0 seated, out fully outside
     constexpr int stride() const {return clip==Clip::opening?columns:closeColumns;}
     constexpr int x() const {return (index%stride())*cellWidth(clip);}
     constexpr int y() const {return (index/stride())*tile;}
@@ -42,10 +42,10 @@ struct Frame {
     }
 };
 
-// Reserve space for a 90-frame opening and a close. An interrupted
-// gesture can take 30 frames to open, 25 to finish moving, and 36 to close.
+// Allow a full hinge, both staggered lifts and a close in a single track.
+// Interruptions keep every remaining pose, even when the lid is closing.
 struct Track {
-    std::array<Frame,frameCount+closeCount> frames{};
+    std::array<Frame,frameCount+liftCount+3+closeCount> frames{};
     int size=0;
     std::array<bool,4> needed{};
     void add(Frame f) {
@@ -54,23 +54,25 @@ struct Track {
         needed[int(f.source(true).clip)]=true;
     }
     void append(int n,Clip clip) {add({n,clip});}
-    void transfer(Frame start,int mask,bool fast=false) {
+    void transfer(Frame start,int mask,bool followedByClose=false) {
         if(start.clip==Clip::opening) {
-            for(int i=start.index;i<frameCount-1;i+=3) append(i,Clip::opening);
+            for(int i=start.index;i<frameCount-1;++i) append(i,Clip::opening);
         } else if(start.clip==Clip::closing) {
-            for(int i=start.index;i>0;i-=2) add(Frame::held(i,Clip::closing,start.mask()));
+            for(int i=start.index;i>0;--i) add(Frame::held(i,Clip::closing,start.mask()));
         }
         const auto goal=Frame::rest(mask);
         const bool together=start.left==start.right && goal.left==goal.right &&
             (start.left==0 || start.left==out) && start.left!=goal.left;
-        const int lag=together && !fast?3:0;
-        auto move=[fast](int from,int to,int tick) {
-            const int d=std::max(0,tick)*(fast?2:1);
+        const int lag=together?3:0;
+        auto move=[](int from,int to,int tick) {
+            const int d=std::max(0,tick);
             return from<to?std::min(to,from+d):std::max(to,from-d);
         };
         for(int tick=0;tick<=out+lag;++tick) {
             Frame f{0,Clip::lift,move(start.left,goal.left,tick-(goal.left==0?lag:0)),
                 move(start.right,goal.right,tick-(goal.right==out?lag:0))};
+            // The first closing pose is also the endpoint of the transfer.
+            if(f==goal && followedByClose) break;
             add(f);
             if(f==goal) break;
         }
@@ -99,13 +101,10 @@ struct Track {
             } else {
                 for(int i=n;i>=0;--i) append(i,Clip::closing);
             }
-        } else if(n<=50) {
-            const int steps=n<closeCount?n:closeCount-1;
-            append(n,Clip::opening);
-            for(int i=1;i<=steps;++i) append(n-(i*n+steps/2)/steps,Clip::opening);
+        } else if(n<=49) {
+            for(int i=n;i>=0;--i) append(i,Clip::opening);
         } else {
-            const int remaining=frameCount-1-n, steps=(remaining+1)/2;
-            for(int i=0;i<steps;++i) append(n+(i*remaining+steps/2)/steps,Clip::opening);
+            for(int i=n;i<frameCount-1;++i) append(i,Clip::opening);
             for(int i=0;i<closeCount;++i) append(i,Clip::closing);
         }
     }

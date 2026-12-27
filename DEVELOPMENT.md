@@ -1,4 +1,4 @@
-# Building and testing DuoPods 1.7.1
+# Building and testing DuoPods 1.7.2
 
 DuoPods has separate native clients for macOS and Windows. Each client handles two audio outputs, independent volume controls and three battery readings per pair. The [English user guide](Guide.html) explains the German interface. All artwork needed to build the apps is checked in.
 
@@ -30,12 +30,14 @@ The clients filter malformed, weak and duplicate reports and use the initial sam
 
 ## Animation timing
 
-Each player targets 60 frames per second. The opening lasts 90 frames, a single removal or return lasts 48, and a full close lasts 36. Simultaneous movement has a three-frame stagger. Screen refresh, scheduling and power settings can affect the actual frame rate.
+Each player targets 60 frames per second. The opening lasts 90 frames, a single removal or return lasts 54, and a full close lasts 36. Simultaneous movement has a three-frame stagger. If the lid closes during a lift or return, playback keeps the remaining poses at the normal rate and uses the first closing frame as the contact pose. Screen refresh, scheduling and power settings can affect the actual frame rate.
 
 - On macOS, each sheet is decoded into a shared sRGB bitmap before the SwiftUI timeline starts. A final timestamp keeps the last pose on screen for its entire interval. Charging indicators update on the separate contact dates.
 - On Windows, [FrameClock.hpp](Windows/FrameClock.hpp) schedules each deadline from a monotonic origin. A [high-resolution waitable timer](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw) wakes the window thread only during playback. A standard timer is available as a fallback. The clock skips missed deadlines after a stall without extending the gesture.
 - The [interactive preview](docs/motion.js) prepares the needed WebP bitmaps before starting the clock. It samples them on animation frames and tolerates small timestamp deviations around refresh boundaries. Reduced motion uses only the resting positions.
 - The [animated PNG](Animation/Preview.png) uses an explicit delay of 1/60 second for each of its 434 frames. Run `node Tests/Preview.cjs` to check the file and simulate different display refresh rates without installing a browser.
+
+When a listener changes the volume using a device or keyboard, the slider eases to the reported level over 180 ms. Pointer drags and audio updates remain immediate. The waveform changes height when sharing starts or stops. It represents the sharing state and does not sample the audio. Both menus respect reduced motion.
 
 ## macOS 13 and later
 
@@ -75,7 +77,7 @@ cd build
 ./tests --hardware
 ```
 
-The case tests cover the opening and closing endpoints, wide frame crops, shared sheets, all 48 × 48 combinations of left and right lift frames and all four destinations. They also cover sender changes, stale lid bytes, reinsertion, source changes, duplicate reports and two pairs. The UI check feeds simulated data through real panels and checks focus, timing, interruption and audio routing. The live check reads available system data and waits for the timeout. Neither check pairs a new device.
+The case tests cover the opening and closing endpoints, wide frame crops, shared sheets, all 54 × 54 combinations of left and right lift frames and all four destinations. They also cover sender changes, stale lid bytes, reinsertion, source changes, duplicate reports and two pairs. The UI check feeds simulated data through real panels and checks focus, timing, interruption and audio routing. The live check reads available system data and waits for the timeout. Neither check pairs a new device.
 
 The remaining tests exercise accessible labels, all 64 combinations of charging flags for two pairs, unplugging, missing readings, ambiguous identities and late callbacks. The hardware check creates and removes a private multi-output device with one real output. It leaves the default route in place and plays no audio. Compile with `-D SMOKETEST` for a short launch check that quits automatically.
 

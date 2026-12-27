@@ -143,16 +143,20 @@ import SwiftUI
     }
 
     static func liftTests() {
-        for l in 0...47 {
-            for r in 0...47 {
+        for l in 0...CasePose.out {
+            for r in 0...CasePose.out {
                 let pose=CasePose(left:l,right:r)
                 for outside:BudsOut in [[],.left,.right,.both] {
                     let path=CasePose.route(to:.lift,from:pose,outside:outside)
-                    precondition(path.first==pose && path.last==CasePose.rest(outside) && path.count<=51)
+                    precondition(path.first==pose && path.last==CasePose.rest(outside) && path.count<=CaseClip.lift.count+3)
                     for (a,b) in zip(path,path.dropFirst()) {
                         precondition(abs(a.left-b.left)<=1 && abs(a.right-b.right)<=1)
                     }
                     let fold=CasePose.route(to:.closing,from:pose,outside:outside)
+                    precondition(fold.count<=CaseClip.lift.count+3+CaseClip.closing.count-1)
+                    for (a,b) in zip(fold,fold.dropFirst()) {
+                        precondition(abs(a.left-b.left)<=1 && abs(a.right-b.right)<=1)
+                    }
                     precondition(fold.last==CasePose(.closing,35,outside:outside))
                     precondition(fold.filter{$0.clip == .closing}.allSatisfy{$0.held==outside})
                 }
@@ -161,7 +165,7 @@ import SwiftUI
         let shared=CaseSheet.shared(.lift)!
         let other=CaseSheet.shared(.apart)!
         let both=CaseMotion(reduce:false,target:.lift,from:.rest(.both))!
-        precondition(both.contacts == [both.dates[47],both.dates[50]])
+        precondition(both.contacts == [both.dates[53],both.dates[56]])
         precondition(both.contacts.map {both.pose(at:$0).unseated} == [.left,[]])
         let interrupted=CaseMotion(reduce:false,target:.closing,from:CasePose(left:10,right:32))!
         precondition(interrupted.contacts.map {interrupted.pose(at:$0).unseated} == [.right,[]])
@@ -201,8 +205,8 @@ import SwiftUI
         precondition(CaseMotion(reduce:true) == nil)
         guard let clip=CaseMotion(reduce:false) else {fatalError("Missing CaseMotion.png beside test executable")}
         verifyCadence(clip,frames:90)
-        verifyCadence(CaseMotion(reduce:false,target:.lift,from:.rest([]),outside:.left)!,frames:48)
-        verifyCadence(CaseMotion(reduce:false,target:.lift,from:.rest(.both))!,frames:51)
+        verifyCadence(CaseMotion(reduce:false,target:.lift,from:.rest([]),outside:.left)!,frames:54)
+        verifyCadence(CaseMotion(reduce:false,target:.lift,from:.rest(.both))!,frames:57)
         verifyCadence(CaseMotion(reduce:false,target:.closing,from:.rest(.right),outside:.right)!,frames:36)
         print("60 fps timing, first and last poses and 120 Hz sampling OK")
         precondition(CaseMotion(reduce:false)?.sheet === clip.sheet)
@@ -251,9 +255,9 @@ import SwiftUI
                     let open=(end == CasePose(.opening,89) || end == CasePose(.closing,0))
                     let shut=(end == CasePose(.opening,0) || end == CasePose(.closing,35))
                     precondition(target == .opening ? open : shut)
-                    precondition(route.count <= (target == .opening ? 90 : 55))
+                    precondition(route.count <= (target == .opening ? 90 : 75))
                     for (a,b) in zip(route,route.dropFirst()) where a.clip == b.clip {
-                        precondition((1...2).contains(abs(a.index-b.index)))
+                        precondition(abs(a.index-b.index)==1)
                     }
                 }
             }
@@ -384,7 +388,7 @@ import SwiftUI
             RunLoop.main.run(until:Date().addingTimeInterval(0.18))
             windows.handle(.close("a",outside:.left))
             precondition(windows.activeMotions[0]?.frames.last?.held == .left)
-            RunLoop.main.run(until:Date().addingTimeInterval(1.55))
+            RunLoop.main.run(until:Date().addingTimeInterval(1.82))
             precondition(windows.count == 0 && HAL.current == route)
         }
         windows.demonstrate()

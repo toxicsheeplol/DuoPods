@@ -242,8 +242,8 @@ struct Card {
             }
         }
         const auto entering=closing?std::min(elapsed,length):elapsed;
-        const float p=std::min(1.f,entering/230.f);
-        const float rest=(1-p)*(1-p)*(1-p);
+        const float p=std::min(1.f,entering/320.f);
+        const float rest=(1-p)*(1-p)*(1-p)*(1+3*p);
         const float opacity=1-(1-fromOpacity)*rest;
         const float offset=fromOffset*rest;
         if(closing && index>=uint64_t(animation.size)) {

@@ -116,8 +116,8 @@ final class CaseWindows {
                 window.alphaValue = 1
             } else {
                 NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.24
-                    context.timingFunction = CAMediaTimingFunction(name:.easeOut)
+                    context.duration = 0.32
+                    context.timingFunction = CAMediaTimingFunction(controlPoints:0.22,0.12,0.24,1)
                     window.animator().setFrame(frame, display:true)
                     window.animator().alphaValue = 1
                 }
@@ -206,7 +206,7 @@ final class CaseWindows {
         panel.ignoresMouseEvents=true
         NSAnimationContext.runAnimationGroup { context in
             context.duration=CaseMotion.fadeDuration
-            context.timingFunction=CAMediaTimingFunction(name:.easeInEaseOut)
+            context.timingFunction=CAMediaTimingFunction(controlPoints:0.45,0,0.55,1)
             panel.animator().alphaValue=0
             panel.animator().setFrame(panel.frame.offsetBy(dx:0,dy:-8),display:true)
         } completionHandler: { [weak self,weak entry] in

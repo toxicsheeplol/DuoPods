@@ -50,7 +50,32 @@ for (const hz of [60,90,120,144]) {
   assert.deepEqual([...indices],Array.from({length:600},(_,n)=>n));
 }
 assert.equal(frameAt(1500),90);
-assert.equal(frameAt(800),48);
+assert.equal(frameAt(900),54);
 assert.equal(frameAt(600),36);
 assert.equal(frameAt(450),27); // resume at the correct pose after a delayed tick
+// Simulate interrupted gestures and make sure no route skips a pose.
+const simulate=source=>vm.runInContext(source,page);
+assert.equal(simulate('moving.count'),54);
+assert.equal(simulate('transfer(rest(0),3).length'),57);
+assert.equal(simulate('transfer(rest(3),0)[53].l'),3);
+assert.equal(simulate('transfer(rest(3),0)[53].r'),0);
+simulate(`
+  for (const mask of [0,1,2,3]) {
+    outside=mask;
+    for (let i=0; i<=out; i++) {
+      pose={sheet:moving,n:0,l:i,r:out-i};
+      const close=route(closing);
+      for (let n=1;n<close.length;n++) {
+        const a=close[n-1], b=close[n];
+        if (Math.abs(a.l-b.l)>1 || Math.abs(a.r-b.r)>1) throw Error('Skipped lift');
+      }
+      if (maskOf(close.at(-1))!==mask) throw Error('Wrong resting side');
+    }
+    for (let i=0;i<opening.count;i++) {
+      pose=held(opening,i);
+      const path=route(moving);
+      if (path.length>1 && path[0].sheet===opening && path[1].sheet===opening &&
+          path[1].n!==i+1) throw Error('Skipped opening');
+    }
+  }`);
 console.log('434 APNG frames at 1/60 s and web playback on 60/90/120/144 Hz timelines OK');

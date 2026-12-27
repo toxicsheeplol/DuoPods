@@ -1,5 +1,7 @@
 #include "Audio.hpp"
 #include "Watcher.hpp"
+#include "FrameClock.hpp"
+#include "ControlMotion.hpp"
 #include <windowsx.h>
 #include <shellapi.h>
 #include <gdiplus.h>
@@ -355,11 +357,35 @@ void drawBatteries(Graphics& g,int i,int y) {
     g.DrawLine(&chevron,348,y-4,352,y);
     g.DrawLine(&chevron,352,y,348,y+4);
 }
+// Use a single 60 Hz clock for the tray while its controls are changing.
+cases::FrameClock mixerClock;
+bool ticking=false, animateControls=true;
+motion::ControlMotion wave, thumbs[2];
+wstring thumbDevice[2];
+void stopControls() {
+    mixerClock.stop();
+    ticking=false;
+    wave={};
+    for(auto& t:thumbs) t={};
+}
+void controlTick() {
+    uint64_t frame,ms;
+    if(mixerClock.tick(frame,ms)) redraw();
+}
+uint64_t clockMs() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
 void drawPair(Graphics& g,int i) {
+    if(thumbDevice[i]!=selected[i]) {
+        thumbDevice[i]=selected[i];
+        thumbs[i]={};
+    }
     const int y=rowStart(i);
     auto d=pairAt(i);
     if(hover==i*3 && !job) rounded(g,dark?Color(46,125,170,215):Color(20,0,122,255),23,y+5,336,d?36:50,15);
     if(!d) {
+        thumbs[i]={};
         SolidBrush face(dark?Color(75,79,88):Color(234,237,241));
         g.FillEllipse(&face,32,y+14,32,32);
         headphones(g,48,y+30,0.84f,gray);
@@ -379,6 +405,7 @@ void drawPair(Graphics& g,int i) {
     if(!job) arrows(g,275,y+24,gray);
     float level=0;BOOL muted=FALSE;
     if(!d->read(level,muted)) {
+        thumbs[i]={};
         label(g,L"Lautstärke am Gerät ändern",66,y+87,282,29,13,gray);
         return;
     }
@@ -397,7 +424,7 @@ void drawPair(Graphics& g,int i) {
         if(level>0.32f) g.DrawArc(&p,38,cy-8,16,16,-55,110);
         if(level>0.72f) g.DrawArc(&p,35,cy-11,23,22,-55,110);
     }
-    const float thumb=77+262*level;
+    const float thumb=77+262*thumbs[i].sample(level,clockMs(),180,animateControls && drag!=i);
     rounded(g,track,66,cy-3.5f,284,7,3.5);
     rounded(g,muted?gray:Color(0,130,255),66,cy-3.5f,thumb-66,7,3.5);
     const float r=drag==i?10.3f:9.f;
@@ -425,9 +452,10 @@ void draw(Graphics& g) {
             g.DrawImage(pods.get(),RectF(cx-side/2,cy-side/3.f,side,side*2.f/3.f));
         else headphones(g,cx,cy,2.5f,gray);
     }
+    const float amplitude=wave.sample(running?1.f:0.76f,clockMs(),320,animateControls);
     int bars[]={3,5,11,7,18,31,16,43,24,13,26,12,8,5,3};
     for(int i=0;i<15;i++) {
-        float h=bars[i]*(running?1.f:0.76f);
+        float h=bars[i]*amplitude;
         Color tint(BYTE(59+std::min(i,14-i)*28),blue.GetR(),blue.GetG(),blue.GetB());
         rounded(g,tint,189.5f+(i-7)*6,cy-h/2,3,h,1.5);
     }
@@ -437,6 +465,11 @@ void draw(Graphics& g) {
     Pen divider(rule,1);
     g.DrawLine(&divider,32,rowStart(1),366,rowStart(1));
     drawPair(g,0);drawPair(g,1);
+    const bool moving=wave.moving() || thumbs[0].moving() || thumbs[1].moving();
+    if(moving && !ticking) {
+        ticking=mixerClock.begin(popup);
+        if(!ticking) {animateControls=false;redraw();}
+    } else if(!moving && ticking) {mixerClock.stop();ticking=false;}
     rounded(g,job?(hover==6?rule:card):(hover==6?Color(0,105,227):Color(0,119,244)),16,rowEnd+16,350,44,22);
     label(g,caption(),16,rowEnd+16,350,44,15.5f,job?red:Color(255,255,255),true,StringAlignmentCenter);
     label(g,L"Bluetooth",74,rowEnd+65,112,34,13.5f,hover==7?textColor:blue,true,StringAlignmentCenter);
@@ -494,7 +527,7 @@ void adjust(int i,int delta) {
 }
 #include "CasePopup.hpp"
 
-void dismiss() { ShowWindow(popup,SW_HIDE); updateBattery(false); focus=hover=-1; }
+void dismiss() { stopControls(); ShowWindow(popup,SW_HIDE); updateBattery(false); focus=hover=-1; }
 void activate(int part) {
     if(part<0) return;
     if(part==10 || part==11) { batteryMenu(part-10);return; }
@@ -542,6 +575,7 @@ void activate(int part) {
     }
 }
 void showPanel() {
+    animateControls=cases::Card::motion();
     POINT pt;GetCursorPos(&pt);
     auto monitor=MonitorFromPoint(pt,MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{sizeof(info)};GetMonitorInfoW(monitor,&info);
@@ -572,7 +606,7 @@ LRESULT CALLBACK WindowProcedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_ACTIVATE:
             if(LOWORD(wp)==WA_INACTIVE && !inMenu && popup) dismiss();
             return 0;
-        case WM_SETTINGCHANGE: case WM_THEMECHANGED: palette();if(popup) redraw();return 0;
+        case WM_SETTINGCHANGE: case WM_THEMECHANGED: animateControls=cases::Card::motion();palette();if(popup) redraw();return 0;
         case WM_POWERBROADCAST:
             if(wp==PBT_APMSUSPEND) {
                 cases::suspended=true;cases::reset();scanner.stop();
@@ -584,7 +618,9 @@ LRESULT CALLBACK WindowProcedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if(cases::enabled) cases::tick();
             else scanner.takeLids();
             return 0;
+        case cases::FrameClock::ready: controlTick();return 0;
         case WM_TIMER:
+            if(wp==2) {controlTick();return 0;}
             if(job || IsWindowVisible(hwnd)) refresh();
             cases::tick();
             return 0;
@@ -650,7 +686,7 @@ LRESULT CALLBACK WindowProcedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_CLOSE: dismiss();return 0;
         case WM_DESTROY:
-            KillTimer(hwnd,1); cases::suspended=true;cases::destroy();scanner.stop();job.reset(); Shell_NotifyIconW(NIM_DELETE,&tray);PostQuitMessage(0);return 0;
+            stopControls();KillTimer(hwnd,1); cases::suspended=true;cases::destroy();scanner.stop();job.reset(); Shell_NotifyIconW(NIM_DELETE,&tray);PostQuitMessage(0);return 0;
     }
     return DefWindowProcW(hwnd,msg,wp,lp);
 }

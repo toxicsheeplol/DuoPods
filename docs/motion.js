@@ -33,7 +33,7 @@ const strings = german ? {
 };
 const opening = { file:'case-sequence', columns:10, count:90, width:300 };
 const closing = { file:'case-close', columns:6, count:36, width:300 };
-const moving = { file:'case-lift', columns:6, count:48, width:600 };
+const moving = { file:'case-lift', columns:6, count:54, width:600 };
 const apart = { file:'case-apart', columns:6, count:36, width:600 };
 const fps = 60;
 const out = moving.count-1;
@@ -64,7 +64,7 @@ function load(sheet) {
     };
     image.onerror = () => resolve(false);
   });
-  image.src = 'assets/' + sheet.file + '.webp';
+  image.src = 'assets/' + sheet.file + '.webp?v=1.7.2';
   return sheet.ready;
 }
 
@@ -89,18 +89,18 @@ function source(p, side) {
   return [pos===out ? apart : p.sheet,p.n];
 }
 
-function transfer(start, mask, fast = false) {
+function transfer(start, mask) {
   const path = [];
   if (start.sheet === opening) {
-    for (let i=start.n; i<89; i+=3) path.push(held(opening,i));
+    for (let i=start.n; i<opening.count-1; i++) path.push(held(opening,i));
   } else if (start.sheet === closing) {
-    for (let i=start.n; i>0; i-=2) path.push(held(closing,i,maskOf(start)));
+    for (let i=start.n; i>0; i--) path.push(held(closing,i,maskOf(start)));
   }
   const end = rest(mask);
   const together = start.l===start.r && end.l===end.r && (start.l===0 || start.l===out) && start.l!==end.l;
-  const lag = together && !fast ? 3 : 0;
+  const lag = together ? 3 : 0;
   function progress(a,b,t) {
-    const d = Math.max(0,t)*(fast ? 2 : 1);
+    const d = Math.max(0,t);
     return a<b ? Math.min(b,a+d) : Math.max(b,a-d);
   }
   for (let t=0; t<=out+lag; t++) {
@@ -130,16 +130,13 @@ function route(target) {
   }
   const start = pose || rest(outside);
   if (start.sheet===moving || maskOf(start)!==outside) {
-    if (start.l!==rest(outside).l || start.r!==rest(outside).r) path.push(...transfer(start,outside,true));
+    if (start.l!==rest(outside).l || start.r!==rest(outside).r) path.push(...transfer(start,outside).slice(0,-1));
   } else if (start.sheet===opening) {
-    if (start.n<=50) {
-      const steps=Math.min(start.n,35);
-      path.push(start);
-      for (let i=1;i<=steps;i++) path.push(held(opening,start.n-Math.round(i*start.n/steps)));
+    if (start.n<=49) {
+      for (let i=start.n;i>=0;i--) path.push(held(opening,i));
       return path;
     }
-    const count=89-start.n, steps=Math.ceil(count/2);
-    for(let i=0;i<steps;i++) path.push(held(opening,start.n+Math.round(i*count/steps)));
+    for (let i=start.n;i<opening.count-1;i++) path.push(held(opening,i));
   }
   const first = start.sheet===closing && maskOf(start)===outside ? start.n : 0;
   for (let i=first;i<36;i++) path.push(held(closing,i,outside));

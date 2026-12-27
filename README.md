@@ -5,19 +5,19 @@
 <p align="center">Share audio from one Mac or Windows PC with two pairs of AirPods. Each listener gets a separate volume control.</p>
 <p align="center">
   <a href="https://toxicsheeplol.github.io/DuoPods/"><strong>Try the interactive preview</strong></a> ·
-  <a href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.1/DuoPods-Mac.zip">Download for Mac</a> ·
-  <a href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.1/DuoPods.exe">Download for Windows</a>
+  <a href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.2/DuoPods-Mac.zip">Download for Mac</a> ·
+  <a href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.2/DuoPods.exe">Download for Windows</a>
 </p>
 
 <p align="center">
   <img src="Animation/Preview.png" width="430" alt="The lid opens. Each AirPod lifts out independently. Both slide back into the case, the charging bolts return and the lid closes.">
   <br>
-  <sub>Version 1.7.1 · <a href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.1/DuoPods-Animation.mp4">60 fps video</a> with sample readings and English captions. The desktop app uses German menus.</sub>
+  <sub>Version 1.7.2 · <a href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.2/DuoPods-Animation.mp4">60 fps video</a> with sample readings and English captions. The desktop app uses German menus.</sub>
 </p>
 
 ## Try the case animation at 60 fps
 
-Open the case near your computer with at least one AirPod inside. When DuoPods detects a change, the left or right AirPod lifts out, turns slightly and settles beside the case. Put it back and it follows the same path into its slot. You can move both at once or change direction halfway through. Each pair gets its own pop-up.
+Open the case near your computer with at least one AirPod inside. When DuoPods detects a change, the AirPod lifts straight up until its stem clears the rim. It then turns gently and settles beside the case. Each lift or return takes 0.9 seconds. If you close the case mid-gesture, the AirPod finishes its movement before the lid shuts. You can move both at once or change direction halfway through. Each pair gets its own pop-up.
 
 - **In the browser**, select either battery ring in the [interactive preview](https://toxicsheeplol.github.io/DuoPods/). Choose **Take out both** or **Put both back** to move the pair together.
 - **In the app**, open **… → Animation ausprobieren** for a demo with sample values. Choose **Case-Pop-up anzeigen** to see available readings from your devices.
@@ -27,7 +27,7 @@ Each card shows the left AirPod, the right AirPod and the case. A green lightnin
 
 ## Start listening together
 
-1. Download [DuoPods 1.7.1](https://github.com/toxicsheeplol/DuoPods/releases/tag/v1.7.1). Unzip the Mac app or run the portable Windows executable.
+1. Download [DuoPods 1.7.2](https://github.com/toxicsheeplol/DuoPods/releases/tag/v1.7.2). Unzip the Mac app or run the portable Windows executable.
 2. Connect both pairs in Bluetooth settings. On Windows, set the first pair as the default output.
 3. Open DuoPods in the Mac menu bar or Windows notification area. Check the two output names and start at a comfortable volume.
 4. Choose **Gemeinsam hören** (listen together). Adjust or mute each pair separately. Choose **Teilen beenden** (stop sharing) when you are done.
@@ -44,7 +44,7 @@ Each card shows the left AirPod, the right AirPod and the case. A green lightnin
 | Mac | macOS 13 or later, Apple silicon or Intel | Ad hoc signed, without Apple notarization |
 | Windows | Windows 10 version 1809 or later, or Windows 11, x64 | Unsigned executable, runtime testing pending |
 
-Your operating system may warn you or block the first launch. The [English guide](https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.1/Guide.html) explains the German controls. The [release](https://github.com/toxicsheeplol/DuoPods/releases/tag/v1.7.1) includes a video, source archive and SHA-256 checksums.
+Your operating system may warn you or block the first launch. The [English guide](https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.2/Guide.html) explains the German controls. The [release](https://github.com/toxicsheeplol/DuoPods/releases/tag/v1.7.2) includes a video, source archive and SHA-256 checksums.
 
 ## Compatibility and privacy
 

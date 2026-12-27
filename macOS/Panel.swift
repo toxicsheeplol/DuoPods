@@ -53,6 +53,7 @@ private struct Duet: View {
     @ObservedObject var mixer: Mixer
     let colors: Palette
     let compact: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduce
     private static let artwork: NSImage? = {
         guard let url = Bundle.main.url(forResource:"Earbuds",withExtension:"png") else { return nil }
         return NSImage(contentsOf:url)
@@ -83,6 +84,7 @@ private struct Duet: View {
                 }
             }
             .padding(.bottom,5)
+            .animation(reduce ? nil : .easeInOut(duration:0.32),value:mixer.phase)
             HStack(spacing:0) {
                 pair(0).frame(width:126)
                 Spacer(minLength:0)
@@ -116,8 +118,11 @@ private struct VolumeBar: View {
                     .frame(width:22,height:18)
                     .shadow(color:.black.opacity(0.19),radius:2,y:1)
                     .scaleEffect(sliding && !reduce ? 1.14 : 1)
+                    .animation(reduce ? nil : .easeInOut(duration:0.14),value:sliding)
                     .offset(x:current)
             }
+            // Keep pointer tracking direct. Only ease changes from keys or the device.
+            .animation(reduce || sliding ? nil : .easeInOut(duration:0.18),value:level.value)
             .frame(width:geo.size.width,height:geo.size.height,alignment:.leading)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance:0)

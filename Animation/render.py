@@ -17,7 +17,7 @@ args.add_argument("--out", type=Path, default=Path("frames"))
 args.add_argument("--frames", type=int, nargs="+")
 sequence = args.add_mutually_exclusive_group()
 sequence.add_argument("--closing", action="store_true", help="Render the separate 36-frame close.")
-sequence.add_argument("--lift", action="store_true", help="Lift each bud out of its socket over 48 frames.")
+sequence.add_argument("--lift", action="store_true", help="Lift each bud out of its socket over 54 frames.")
 sequence.add_argument("--apart", action="store_true", help="Close the empty case with both buds outside.")
 args.add_argument("--samples", type=int, default=48)
 args.add_argument("--size", type=int, default=600)
@@ -26,7 +26,8 @@ args.add_argument("--skip", action="store_true")
 args.add_argument("--scene", action="store_true")
 opt = args.parse_args(sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else sys.argv[1:])
 wide = opt.lift or opt.apart
-length = 48 if opt.lift else 36 if opt.closing or opt.apart else 90
+LIFT_COUNT = 54
+length = LIFT_COUNT if opt.lift else 36 if opt.closing or opt.apart else 90
 if opt.frames is None: opt.frames = range(length)
 if any(n < 0 or n >= length for n in opt.frames):
     args.error(f"Choose frames between 0 and {length-1}")
@@ -322,76 +323,72 @@ def ease(t,start,end):
     return t*t*t*(t*(t*6-15)+10)
 
 def opening(frame):
-    # Short anticipation, opening, a light asymmetric flourish and a soft
-    # settle. Identical battery notifications never restart this motion.
-    t=frame/60
-    main=ease(t,.06,.65)
-    recoil=ease(t,.63,.89)
-    lid_hinge.rotation_euler.x=-radians(main*108-5*recoil+1.5*ease(t,.87,1.115))
-    rig.rotation_euler.z=radians(-15 + 18.4*ease(t,.01,.88) - 3.4*ease(t,.86,1.48))
-    rig.location.z=.382*(1-ease(t,0,.7))
+    # The lid decelerates into a small rebound. The two buds turn gently
+    # as it opens, then settle back before their independent tracks begin.
+    angle=106.65*ease(frame,2,43)-2.15*ease(frame,38,58)
+    lid_hinge.rotation_euler.x=-radians(angle)
+    rig.rotation_euler.z=radians(-14+14*ease(frame,0,56))
+    rig.location.z=.425*(1-ease(frame,0,49))
     for sign,p in pods:
-        k=t if sign<0 else t-.037
-        lift=ease(k,.38,.831)-ease(k,.866,1.41)
-        twist=ease(k,.35,.814)-1.12*ease(k,.815,1.232)+.12*ease(k,1.226,1.445)
-        p.location=(sign*(1.545+lift*.059),-.018-.033*lift,.427+.50*lift)
-        p.rotation_euler=(radians(-1.5*lift),radians(sign*-3.2*lift),radians(sign*(5-30*twist)))
+        t=frame-(2 if sign>0 else 0)
+        lift=ease(t,21,49)-ease(t,46,87)
+        p.location=(sign*1.545,-.018,.427+.142*lift)
+        p.rotation_euler=(0,0,radians(sign*(5-7*lift)))
+
+def spline(q,controls):
+    # Uniform cubic B-spline, repeated end controls give zero velocity
+    # and acceleration both when leaving the socket and reaching the hover.
+    c=[controls[0]]*2+controls+[controls[-1]]*2
+    t=max(0.,min(1.,q))*(len(c)-3)
+    i=min(int(t),len(c)-4)
+    t-=i
+    w=[(1-t)**3,4-6*t*t+3*t**3,1+3*t+3*t*t-3*t**3,t**3]
+    return tuple(sum(a*b for a,b in zip(w,v))/6 for v in zip(*c[i:i+4]))
+
+def curve(q):
+    return spline(q,[
+        (1.545,-.018,.427, 0,0,-5),
+        (1.557,-.028,1.018, -.8,.4,-4.7),
+        (1.593,-.057,1.834, -1.6,.9,-3.6),
+        (1.724,-.095,2.545, -2.6,1.8,-1.7),
+        (2.221,-.165,2.776, -3.2,3.8,1.4),
+        (3.010,-.29,2.772, -4.4,6.2,5.6),
+        (3.795,-.456,2.540, -5.3,9.3,9.4),
+        (4.412,-.625,1.992, -5.4,12.7,13.3),
+        (4.711,-.762,1.204, -4.6,15.2,16.9),
+        (4.789,-.802,.480, -3.4,16.5,18.3),
+        (4.79,-.76,.268, -3,16.7,18.6)
+    ])
 
 def extraction(frame):
-    # Separate pivots and a fixed camera let either half play or reverse
-    # independently. The stems tip toward the viewer to clear the front lip
-    # before the pods travel outwards, then gently settle beside the case.
-    if not frame: return
-    t = frame / 47
-    rise = ease(t,0,.344)
-    side = ease(t,.32,.852)
-    settle = ease(t,.805,1)
-    lean = ease(t,.25,.443)
-    turn = ease(t,.153,.326) - ease(t,.377,.57)
-    glide = ease(t,.39,.887)
+    # The two sides share the film's 3D spline. Lift straight up first,
+    # then rotate only once the foot of the stem is clear of the rim.
+    x,y,z,a,b,c=curve(frame/(LIFT_COUNT-1))
     for sign,p in pods:
-        x = 1.545 + .081*rise + .395*turn + 3.143*side - .091*settle
-        y = -.018 + .135*rise + .246*turn - 1.46*ease(t,.345,.58) + .98*glide
-        z = .427 + 1.558*rise - .121*turn - 1.718*glide + .090*settle
-        p.location = (sign*x,y,z)
-        p.rotation_euler = (radians(-48*lean+45*glide),
-                            radians(sign*(50.5*turn-5*rise-16*side+5*settle)),
-                            radians(sign*(5-37*ease(t,.079,.62)+16*glide-2*settle)))
+        p.location=(sign*x,y,z)
+        p.rotation_euler=(radians(a),radians(-sign*b),radians(-sign*c))
 
 def hinge(frame):
     if not opt.closing and not opt.apart:
         opening(frame)
         return
-    # Keep both buds seated. Start from exactly the resting open pose.
-    # The lid picks up speed as the magnets meet. After contact the hinge
-    # stays shut while the whole case settles, ready for the panel fade.
     opening(89)
-    if frame == 0: return
-    if frame == 35:
-        opening(0)
-        return
-    t = frame / 60
-    travel = min(1.0, t / .45)
-    arc = travel**2.25
-    closing = arc*(2-arc)
-    lid_hinge.rotation_euler.x = -radians(104.5*(1-closing))
-    rig.rotation_euler.z = radians(-15 * ease(t,0,.54))
-    follow = ease(t,.044,.503)
-    impact = ease(t,.36,.45) - ease(t,.45,.57)
-    rig.location.z = .382*follow - .042*impact
+    lid_hinge.rotation_euler.x=-radians(104.5*(1-ease(frame,0,29)))
+    rig.rotation_euler.z=radians(-14*ease(frame,0,35))
+    rig.location.z=.425*ease(frame,1,35)
 
 def pose(frame):
     hinge(89 if opt.lift else frame)
-    if wide: extraction(47 if opt.apart else frame)
+    if wide: extraction(LIFT_COUNT-1 if opt.apart else frame)
 
 cam_data=bpy.data.cameras.new("Product camera")
 cam=bpy.data.objects.new("Camera",cam_data)
 sc.collection.objects.link(cam)
 sc.camera=cam
 cam_data.type='ORTHO'
-cam_data.ortho_scale=6.47 * (2 if wide else 1)
-cam.location=(0,-21,3.015)
-cam.rotation_euler=(Vector((0,0,-.241))-cam.location).to_track_quat('-Z','Y').to_euler()
+cam_data.ortho_scale=7.27 * (2 if wide else 1)
+cam.location=(0,-21,3.51)
+cam.rotation_euler=(Vector((0,0,.282))-cam.location).to_track_quat('-Z','Y').to_euler()
 def softbox(name,pos,w,h,power,tint,aim=(0,0,0)):
     light=bpy.data.lights.new(name,type='AREA')
     light.energy=power

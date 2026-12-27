@@ -21,22 +21,22 @@ build/pack build/lift Artwork --lift
 build/pack build/apart Artwork --apart
 ```
 
-By default Cycles uses 48 samples per frame. Use `--metal` on a compatible Mac, `--skip` to resume a render and `--scene` to save an editable Blender scene. For a quick review of the lift, add `--frames 0 12 24 36 47` to the third render command. Complete all frames before packing.
+By default Cycles uses 48 samples per frame. Use `--metal` on a compatible Mac, `--skip` to resume a render and `--scene` to save an editable Blender scene. For a quick review of the lift, add `--frames 0 14 24 39 53` to the third render command. Complete all frames before packing.
 
 [pack.swift](pack.swift) downsamples the frames, checks their aspect ratio, rejects blank or clipped renders and writes transparent PNG sheets in row-major order. It copies the open and closed endpoints into the hinge sequences. The first lift frame uses the open still, and the wide closing sequence starts from the final lift pose.
 
 ## Playback at 60 frames per second
 
 - **Opening** takes 90 frames. The lid pivots about the rear hinge. Both AirPods rise slightly, turn in opposite directions and settle into their slots.
-- **Removal and return** each take 48 frames per AirPod. The stem rises clear of the socket before turning outward. The return uses the same frames in reverse. When both move together, one trails the other by three frames. A new gesture starts at the current position of each AirPod.
-- **Closing** takes 36 frames from a fully open case. If the user closes it partway through another gesture, the player first completes the relevant movement or reverses the partial opening. Both sides follow the same hinge angle. The card then fades for 260 ms.
+- **Removal and return** each take 54 frames per AirPod (0.9 seconds). A cubic B-spline controls position and rotation together. Repeated end controls ease the stem out of its socket and bring it to rest beside the case. The stem clears the rim before the AirPod moves sideways. The return uses the same frames in reverse. When both move together, one trails the other by three frames. A new gesture starts at the current position of each AirPod.
+- **Closing** takes 36 frames from a fully open case. If the user closes it partway through another gesture, the player first completes the relevant movement or reverses the partial opening. It keeps consecutive poses through the transition. Both sides follow the same hinge angle. The card then fades for 260 ms.
 - **Reduced motion** uses the four resting views, including the open case with both AirPods seated. Battery updates keep the existing pose and timer.
 
 The [Mac](../macOS/CaseMotion.swift), [Windows](../Windows/CaseMotion.hpp) and [browser](../docs/motion.js) players use elapsed time to select a frame. A wide shot consists of a 300-pixel square on each side of the center line. Independent frame indices let a single AirPod move without shifting the case or the other AirPod.
 
 ![Opening, removing and returning each AirPod and closing the case, with sample battery readings](Preview.png)
 
-The README uses an animated PNG with a [frame delay](https://www.w3.org/TR/png-3/#11fcTL) of 1/60 second. It loops from an open pose so the case and battery readings are visible in static viewers. The [60 fps MP4](https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.1/DuoPods-Animation.mp4) starts with the opening gesture. The two exports use the same 434 frames in a different starting order.
+The README uses an animated PNG with a [frame delay](https://www.w3.org/TR/png-3/#11fcTL) of 1/60 second. It loops from an open pose so the case and battery readings are visible in static viewers. The [60 fps MP4](https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.2/DuoPods-Animation.mp4) starts with the opening gesture. The two exports use the same 434 frames in a different starting order.
 
 ## Refresh the website assets
 

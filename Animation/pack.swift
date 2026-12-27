@@ -9,7 +9,7 @@ enum Clip:String {
     case opening="CaseMotion", closing="CaseClose", lift="CaseLift", apart="CaseApart"
     var wide:Bool {self == .lift || self == .apart}
     var columns:Int {self == .opening ? 10 : 6}
-    var count:Int {self == .opening ? 90 : self == .lift ? 48 : 36}
+    var count:Int {self == .opening ? 90 : self == .lift ? 54 : 36}
 }
 let flags:[String:Clip] = ["--closing":.closing,"--lift":.lift,"--apart":.apart]
 let args = CommandLine.arguments

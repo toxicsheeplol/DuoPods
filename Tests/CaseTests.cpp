@@ -3,6 +3,7 @@
 #endif
 #include "../Windows/CaseDetection.hpp"
 #include "../Windows/CaseMotion.hpp"
+#include "../Windows/ControlMotion.hpp"
 #include <cassert>
 #include <cstdio>
 
@@ -12,6 +13,14 @@ int main() {
     using motion::Frame;
     motion::Track path;
     static_assert(motion::fps==60);
+    motion::ControlMotion slider;
+    assert(slider.sample(0.f,0,180,true)==0.f && !slider.moving());
+    assert(slider.sample(1.f,10,180,true)==0.f && slider.moving());
+    assert(slider.sample(1.f,100,180,true)==.5f);
+    assert(slider.sample(0.f,100,180,true)==.5f); // retarget in place
+    assert(slider.sample(0.f,190,180,true)==.25f);
+    assert(slider.sample(0.f,280,180,true)==0.f && !slider.moving());
+    assert(slider.sample(.7f,290,180,false)==.7f && !slider.moving());
     // Every 60th deadline lands exactly on a second. Delayed wakeups
     // skip to the right source image rather than slowing the gesture.
     for(uint64_t n=1;n<=36000;++n) {
@@ -39,7 +48,7 @@ int main() {
             Frame start{i,source};
             for(auto target:{Clip::opening,Clip::closing}) {
                 path.start(target,start);
-                assert(path.size>0 && path.size<=(target==Clip::opening?90:55));
+                assert(path.size>0 && path.size<=(target==Clip::opening?90:75));
                 const auto first=path.at(0),last=path.at(UINT64_MAX);
                 assert(first==start || (start==open && first==seated) || (start==closed && first==shut));
                 if(target==Clip::opening) assert(last==open || last==seated);
@@ -52,8 +61,8 @@ int main() {
                     assert(f.x()>=0 && f.x()+motion::tile<=(a?motion::width:motion::closeWidth));
                     assert(f.y()>=0 && f.y()+motion::tile<=(a?motion::height:motion::closeHeight));
                     assert(f.x()/motion::tile + f.y()/motion::tile*f.stride()==f.index);
-                    if(f.clip==prev.clip) assert(std::abs(f.index-prev.index)<=2);
-                    else assert(f==seated && prev.clip==Clip::opening && prev.index>=87);
+                    if(f.clip==prev.clip) assert(std::abs(f.index-prev.index)<=1);
+                    else assert(f==seated && prev.clip==Clip::opening && prev.index==88);
                     prev=f;
                 }
             }
@@ -62,23 +71,27 @@ int main() {
     assert(motion::fadeProgress(0)==0 && motion::fadeProgress(130)==0.5f);
     assert(motion::fadeProgress(260)==1 && motion::fadeProgress(UINT64_MAX)==1);
     path.start(Clip::lift,Frame::rest(3),0);
-    assert(path.frames[46].unseated()==3 && path.frames[47].unseated()==1);
-    assert(path.frames[49].unseated()==1 && path.frames[50].unseated()==0);
+    assert(path.frames[52].unseated()==3 && path.frames[53].unseated()==1);
+    assert(path.frames[55].unseated()==1 && path.frames[56].unseated()==0);
     path.start(Clip::closing,{0,Clip::lift,10,32},0);
-    assert(path.frames[5].unseated()==2 && path.frames[16].unseated()==0);
+    assert(path.frames[10].unseated()==2 && path.frames[32].unseated()==0);
     for(unsigned i=1;i<=260;++i) assert(motion::fadeProgress(i)>motion::fadeProgress(i-1));
     for(int mask=0;mask<=3;++mask) {
         auto rest=Frame::rest(mask);
-        for(int left=0;left<48;++left) for(int right=0;right<48;++right) {
+        for(int left=0;left<motion::liftCount;++left) for(int right=0;right<motion::liftCount;++right) {
             Frame previous{0,Clip::lift,left,right};
             path.start(Clip::lift,previous,mask);
-            assert(path.at(0)==previous && path.at(UINT64_MAX)==rest && path.size<=51);
+            assert(path.at(0)==previous && path.at(UINT64_MAX)==rest && path.size<=motion::liftCount+3);
             for(int i=1;i<path.size;++i) {
                 assert(std::abs(path.frames[i].left-path.frames[i-1].left)<=1);
                 assert(std::abs(path.frames[i].right-path.frames[i-1].right)<=1);
             }
             path.start(Clip::closing,previous,mask);
-            assert(path.size<=61 && path.at(UINT64_MAX)==Frame::held(35,Clip::closing,mask));
+            assert(path.size<=motion::liftCount+3+motion::closeCount-1 && path.at(UINT64_MAX)==Frame::held(35,Clip::closing,mask));
+            for(int i=1;i<path.size;++i) {
+                assert(std::abs(path.frames[i].left-path.frames[i-1].left)<=1);
+                assert(std::abs(path.frames[i].right-path.frames[i-1].right)<=1);
+            }
             for(int i=0;i<path.size;++i) for(bool side:{false,true}) {
                 const auto f=path.frames[i].source(side);
                 assert(path.needed[int(f.clip)]);
@@ -89,7 +102,7 @@ int main() {
         }
         for(int i=0;i<90;++i) {
             path.start(Clip::closing,{i},mask);
-            assert(path.size<=91 && path.at(UINT64_MAX).mask()==mask);
+            assert(size_t(path.size)<=path.frames.size() && path.at(UINT64_MAX).mask()==mask);
         }
         for(int n=0;n<36;++n) {
             Frame f=Frame::held(n,Clip::closing,mask);
@@ -97,7 +110,7 @@ int main() {
             assert(path.at(UINT64_MAX).mask()==mask);
         }
     }
-    std::puts("Windows 210 frames, two independent trajectories, sheet bounds, reversal and fade curve OK");
+    std::puts("Windows 216 frames, two independent trajectories, sheet bounds, reversal and fade curve OK");
     uint8_t bytes[27]={7,25,1,0x14,0x20,0x64,0x89,0xb7,0x31};
     assert(lidMessage(bytes,27)==1);
     auto sample=decode(bytes,27);

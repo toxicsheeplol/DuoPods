@@ -8,7 +8,7 @@ enum CaseClip: String {
     case lift = "CaseLift"
     case apart = "CaseApart"
     var columns:Int { self == .opening ? 10 : 6 }
-    var count:Int {self == .opening ? 90 : self == .lift ? 48 : 36}
+    var count:Int {self == .opening ? 90 : self == .lift ? 54 : 36}
     var width:Int {self == .lift || self == .apart ? 600 : 300}
 }
 
@@ -46,21 +46,20 @@ struct CasePose: Equatable {
         return (n==Self.out ? .apart : clip,index)
     }
 
-    private static func transfer(from start:CasePose,to outside:BudsOut,fast:Bool=false)->[CasePose] {
+    private static func transfer(from start:CasePose,to outside:BudsOut)->[CasePose] {
         let goal=rest(outside)
         var path:[CasePose]=[]
         // Finish a running lid movement before crossing the rim.
         if start.clip == .opening {
-            for i in stride(from:start.index,to:89,by:3) {path.append(CasePose(.opening,i))}
+            for i in stride(from:start.index,to:CaseClip.opening.count-1,by:1) {path.append(CasePose(.opening,i))}
         } else if start.clip == .closing {
-            for i in stride(from:start.index,to:0,by:-2) {path.append(CasePose(.closing,i,outside:start.held))}
+            for i in stride(from:start.index,to:0,by:-1) {path.append(CasePose(.closing,i,outside:start.held))}
         }
         let together=start.left==start.right && goal.left==goal.right &&
             (start.left==0 || start.left==out) && start.left != goal.left
-        let lag=together && !fast ? 3 : 0
-        let step=fast ? 2 : 1
+        let lag=together ? 3 : 0
         func progress(_ a:Int,_ b:Int,_ tick:Int)->Int {
-            let d=max(0,tick)*step
+            let d=max(0,tick)
             return a<b ? min(b,a+d) : max(b,a-d)
         }
         for tick in 0...out+lag {
@@ -77,8 +76,8 @@ struct CasePose: Equatable {
         if target == .closing {
             let start=previous ?? CasePose(.closing,0,outside:outside)
             if start.clip == .lift || start.held != outside {
-                let approach=start == rest(outside) ? [] : transfer(from:start,to:outside,fast:true)
-                return approach + (0..<36).map {CasePose(.closing,$0,outside:outside)}
+                let approach=start == rest(outside) ? [] : transfer(from:start,to:outside)
+                return approach.dropLast() + (0..<CaseClip.closing.count).map {CasePose(.closing,$0,outside:outside)}
             }
             if !outside.isEmpty {
                 return (start.index..<36).map {CasePose(.closing,$0,outside:outside)}
@@ -93,8 +92,8 @@ struct CasePose: Equatable {
         return hinge(to:target,from:start)
     }
 
-    // Round to the nearest source pose when skipping frames. Never
-    // interpolate images of the lid or change its pivot.
+    // Reverse the same rendered poses until the buds start to descend.
+    // Thereafter, finish seating them before the separate close begins.
     private static func hinge(to target:CaseClip, from start:CasePose) -> [CasePose] {
         if start.clip==target {
             return (start.index..<target.count).map { CasePose(target,$0) }
@@ -105,24 +104,11 @@ struct CasePose: Equatable {
             if n==CaseClip.closing.count-1 { return route(to:.opening,from:nil) }
             return (0...n).reversed().map {CasePose(.closing,$0)}
         }
-        if n<=50 {
-            // While opening or lifting, return the pods to their wells
-            // along the path already taken. Never lift them a second time.
-            let steps=min(n,CaseClip.closing.count-1)
-            guard steps>0 else {return [start]}
-            return (0...steps).map { i in
-                CasePose(.opening,n-(i*n+steps/2)/steps)
-            }
+        if n<=49 {
+            return (0...n).reversed().map {CasePose(.opening,$0)}
         }
-        // Pods already descending: finish seating them, then close the lid.
-        let remaining=CaseClip.opening.count-1-n
-        let steps=(remaining+1)/2
-        var route:[CasePose]=[]
-        for i in 0..<steps {
-            route.append(CasePose(.opening,n+(i*remaining+steps/2)/steps))
-        }
-        route += (0..<CaseClip.closing.count).map {CasePose(.closing,$0)}
-        return route
+        let remaining=(n..<(CaseClip.opening.count-1)).map {CasePose(.opening,$0)}
+        return remaining + (0..<CaseClip.closing.count).map {CasePose(.closing,$0)}
     }
 }
 
