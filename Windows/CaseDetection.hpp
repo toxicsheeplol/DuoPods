@@ -29,15 +29,15 @@ inline int budsOut(const uint8_t* b,size_t n) {
 enum class Action {none,show,refresh,move,close};
 constexpr uint64_t cardDuration=8000;
 
-// Use the very same freshness and proximity rules for automatic cards and
-// the explicit preview. An unassigned address can only get a generic label.
+// Only the explicit preview may show a nearby unassigned device.
 template<class PairedFamily>
 std::wstring openCaseTitle(const Signal& item,const Links& links,uint64_t now,PairedFamily pairedFamily,
-                           bool allowPositionOnly=false) {
-    if(!item.address || !model(item.kind) || (item.lid<0 && (!allowPositionOnly || item.outside<0)) || item.lid>=8 ||
+                           bool automatic=false) {
+    if(!item.address || !model(item.kind) || (item.lid<0 && (!automatic || item.outside<0)) || item.lid>=8 ||
         item.strength>=0 || !item.charge.any() || item.time>now || now-item.time>2500) return {};
     const auto assigned=links.confirmedName(item);
     if(!assigned.empty()) return item.strength>=-74?assigned:std::wstring();
+    if(automatic) return {};
     const bool pro=item.kind==0x0e || item.kind==0x14 || item.kind==0x24 || item.kind==0x27;
     if(item.strength< -58 || (!links.hasModel(item.kind) && !pairedFamily(pro))) return {};
     return std::wstring(model(item.kind))+L" · In der Nähe";
@@ -86,12 +86,15 @@ public:
         if((item.lid<0 && item.outside<0) || item.outside>3 || item.lid>15 || !item.address || !model(item.kind) ||
             item.time<enabledAt || now<item.time || now-item.time>2500) return Action::none;
         recent.erase(std::remove_if(recent.begin(),recent.end(),
-            [&](const Entry& e){return now>=e.observed && now-e.observed>90000;}),recent.end());
+            [&](const Entry& e){return e.previous<8 && now>=e.observed && now-e.observed>90000;}),recent.end());
         auto hit=std::find_if(recent.begin(),recent.end(),[&](const Entry& e) {
             return e.address==item.address && e.kind==item.kind;
         });
         if(hit==recent.end()) {
-            if(recent.size()>=24) return Action::none;
+            // A closed case can stay silent for hours. Bound the cache even
+            // if Bluetooth addresses change within the same session.
+            if(recent.size()>=24) recent.erase(std::min_element(recent.begin(),recent.end(),
+                [](const Entry& a,const Entry& b){return a.observed<b.observed;}));
             recent.push_back({item.address,item.kind});
             hit=recent.end()-1;
         }
@@ -100,6 +103,7 @@ public:
         hit->observed=item.time;
         if(item.lid>=8) {
             hit->previous=item.lid;
+            hit->shown=0;
             hit->outside=item.outside;
             return prior>=8?Action::none:Action::close;
         }
@@ -107,19 +111,22 @@ public:
         const int before=hit->outside;
         if(item.outside>=0) hit->outside=item.outside;
         if(item.lid>=0) hit->previous=item.lid;
-        if(prior<8 && before>=0 && hit->outside!=before && item.time-enabledAt>=1200) {
+        // Consume a distant opening even though it cannot display a card.
+        // Getting closer later must not replay that transition.
+        if(item.strength< -74 || item.strength>=0) return Action::none;
+        const bool active=hit->shown && now-hit->shown<cardDuration;
+        if(active && prior>=0 && prior<8 && before>=0 && hit->outside!=before) {
             if(from) *from=before;
             hit->shown=item.time;
             return Action::move;
         }
-        // First samples after launch or resume are baselines, not events.
-        // A second packet must never extend the life of an existing card.
-        if(item.lid>=0 && prior!=item.lid && item.time-enabledAt>=1200 &&
-            (prior>=8 || hit->shown==0 || item.time-hit->shown>650)) {
+        // Only a closed-to-open transition on this same address and model
+        // can start an episode. A counter change or first report is silent.
+        if(prior>=8 && item.lid>=0 && item.lid<8 && item.time-enabledAt>=1200) {
             hit->shown=item.time;
             return Action::show;
         }
-        return hit->shown && now-hit->shown<cardDuration?Action::refresh:Action::none;
+        return active?Action::refresh:Action::none;
     }
 };
 }

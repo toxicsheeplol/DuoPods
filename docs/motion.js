@@ -64,7 +64,7 @@ function load(sheet) {
     };
     image.onerror = () => resolve(false);
   });
-  image.src = 'assets/' + sheet.file + '.webp?v=1.7.2';
+  image.src = 'assets/' + sheet.file + '.webp?v=1.7.3';
   return sheet.ready;
 }
 

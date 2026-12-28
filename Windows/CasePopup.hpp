@@ -341,6 +341,8 @@ void present(uint64_t id,const wstring& name,const battery::Levels& levels,int o
     if(suspended) return;
     Card* entry=nullptr;
     for(auto& c:cards) if(c.visible && c.address==id) entry=&c;
+    // A movement cannot create a card or undo a dismissal.
+    if(from>=0 && (!entry || entry->closing)) return;
     const bool resume=entry && (entry->closing || from>=0);
     if(!entry) for(auto& c:cards) if(c.address==demoID && c.visible && cards[0].visible && cards[1].visible) entry=&c;
     if(!entry) for(auto& c:cards) if(!c.visible) {entry=&c;break;}
@@ -459,10 +461,13 @@ void tick() {
     }
     for(const auto& item:scanner.takeLids()) {
         const auto now=GetTickCount64();
+        if(links.confirmedName(item).empty()) continue;
         const auto title=battery::openCaseTitle(item,links,now,pairedFamily,true);
-        if(item.lid<8 && title.empty()) continue;
+
         int from=-1;
-        switch(history.receive(item,now,&from)) {
+        const auto action=history.receive(item,now,&from);
+        if(item.lid<8 && title.empty()) continue;
+        switch(action) {
             case battery::Action::move:
             case battery::Action::show:{
                 present(item.address,title,item.charge,item.outside,from);
@@ -498,8 +503,8 @@ void manual() {
             GetTickCount64()-item.time<=2500) mask=item.outside;
         present(id,title,levels,mask);++shown;
     }
-    // Keep an eligible, unassigned open case visible if the menu action
-    // follows the automatic card. Do not transfer a rotated address to a row.
+    // Only the manual preview may include an unassigned nearby case.
+    // Do not transfer a rotated address to a row.
     for(const auto& item:signals) {
         if(shown>=2) break;
         if(!links.confirmedName(item).empty()) continue;

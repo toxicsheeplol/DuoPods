@@ -16,8 +16,8 @@
   <link rel="alternate" hreflang="en" href="https://toxicsheeplol.github.io/DuoPods/">
   <link rel="alternate" hreflang="de" href="https://toxicsheeplol.github.io/DuoPods/de.html">
   <link rel="icon" href="assets/icon.png">
-  <link rel="stylesheet" href="style.css?v=1.7.2">
-  <script defer src="motion.js?v=1.7.2"></script>
+  <link rel="stylesheet" href="style.css?v=1.7.3">
+  <script defer src="motion.js?v=1.7.3"></script>
 </head>
 <body>
   <a class="skip" href="#downloads">Skip to downloads</a>
@@ -39,26 +39,26 @@
           <h1>One sound.<br><span>Two pairs.</span></h1>
           <p>Share audio from your Mac or PC with two pairs of AirPods. Each listener gets their own volume control.</p>
           <div class="actions" id="downloads">
-            <a class="button mac" href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.2/DuoPods-Mac.zip">
+            <a class="button mac" href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.3/DuoPods-Mac.zip">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.2" y="4.3" width="17.6" height="12.5" rx="1.7"/><path d="M1.5 19.1h21"/></svg>Get for Mac
             </a>
-            <a class="button win" href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.2/DuoPods.exe">
+            <a class="button win" href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.3/DuoPods.exe">
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 2h9.2v9.2H2zm10.8 0H22v9.2h-9.2zM2 12.8h9.2V22H2zm10.8 0H22V22h-9.2z"/></svg>Get for Windows
             </a>
           </div>
-          <p class="meta">Version 1.7.2 <span>·</span> macOS 13+ <span>·</span> Windows 10/11 (x64)</p>
+          <p class="meta">Version 1.7.3 <span>·</span> macOS 13+ <span>·</span> Windows 10/11 (x64)</p>
           <a class="details-link" href="#installation">Installation and signing details <span aria-hidden="true">↓</span></a>
         </div>
         <figure aria-label="Interactive case preview with sample battery levels">
           <div class="halo" aria-hidden="true"><i></i><i></i><i></i></div>
           <div class="preview">
-            <img class="rest" src="assets/case-closed.webp?v=1.7.2" width="300" height="300" alt="">
+            <img class="rest" src="assets/case-closed.webp?v=1.7.3" width="300" height="300" alt="">
             <div class="popup" id="case-card">
               <strong class="name">Alex’s AirPods Pro</strong>
               <button type="button" class="close" aria-label="Close preview" hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.65" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button>
               <div class="product" aria-hidden="true">
-                <img id="still" src="assets/case.png?v=1.7.2" alt="" width="300" height="300">
-                <img id="poses" src="assets/case-rest.webp?v=1.7.2" alt="" width="600" height="900" hidden>
+                <img id="still" src="assets/case.png?v=1.7.3" alt="" width="300" height="300">
+                <img id="poses" src="assets/case-rest.webp?v=1.7.3" alt="" width="600" height="900" hidden>
                 <canvas id="clip" width="600" height="300" hidden></canvas>
               </div>
               <div class="meters">
@@ -106,16 +106,16 @@
         <details id="installation"><summary>What do I need to install DuoPods?</summary>
           <p><strong>Mac</strong> · Unzip the download and open DuoPods.app. The app runs on Apple silicon and Intel Macs with macOS 13 or later. It is locally signed and has not been notarized by Apple. macOS may block it. Bluetooth permission is required for automatic case detection.</p>
           <p><strong>Windows</strong> · DuoPods.exe is a portable x64 app for Windows 10 version 1809 or later and Windows 11. The executable is unsigned and Windows may display a warning. The Windows build was cross-compiled on a Mac. Testing on Windows is still pending.</p>
-          <p>The app menus are in German. The <a href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.2/Guide.html">English guide</a> explains the controls. The <a href="https://github.com/toxicsheeplol/DuoPods/releases/tag/v1.7.2">GitHub release</a> includes the source code and checksums.</p>
+          <p>The app menus are in German. The <a href="https://github.com/toxicsheeplol/DuoPods/releases/download/v1.7.3/Guide.html">English guide</a> explains the controls. The <a href="https://github.com/toxicsheeplol/DuoPods/releases/tag/v1.7.3">GitHub release</a> includes the source code and checksums.</p>
         </details>
         <details><summary>How can I try the new animation?</summary>
           <p>The preview and desktop app target 60 frames per second. Select the left or right battery ring above to move just that AirPod. Use “Take out both” to move them together, then “Put both back” to return them. Close the lid at any point.</p>
           <p>In the app, choose “…” and then “Animation ausprobieren” to see a demo with sample values. Choose “Case-Pop-up anzeigen” for actual readings. A bolt indicates charging, a dash means a reading is missing and ≈ marks an estimate.</p>
         </details>
         <details><summary>When does the battery pop-up appear?</summary>
-          <p>Open the case near your computer with at least one AirPod inside. When DuoPods detects a position change, the corresponding AirPod lifts out or slides back in. The left, right and case batteries each have a separate ring. Each pair gets its own pop-up.</p>
-          <p>When the lid closes, the card fades away. If both AirPods are out, the lid signal can be stale. After eight seconds without a new gesture the card fades without simulating a close.</p>
-          <p>Detection depends on the AirPods model, the operating system and the Bluetooth adapter. Tests used simulated notifications. On Windows, select the battery rings to associate a signal with an output. A device marked “In der Nähe” (nearby) could belong to someone else.</p>
+          <p>DuoPods shows the card only after the same case reports a closed lid and then an open lid over Bluetooth. Keep at least one AirPod inside. If a report is missing, for example on the first opening after launch, use “…” → “Case-Pop-up anzeigen”.</p>
+          <p>While the card is visible, it shows each AirPod moving in or out. Battery and position updates cannot reopen it. When the lid closes, the card fades away. If both AirPods are out, the lid signal can be stale. After eight seconds without a new gesture the card fades without simulating a close.</p>
+          <p>Detection depends on the AirPods model, the operating system and the Bluetooth adapter. Tests used simulated notifications. On Windows, automatic pop-ups require you to link the signal to a pair using the battery rings. A device marked “In der Nähe” (nearby) could belong to someone else.</p>
         </details>
         <details><summary>Can I switch off the animation?</summary>
           <p>Turn on Reduce Motion on your Mac or turn off Animation effects in Windows. The pop-up will show the current positions as still images. To turn off automatic pop-ups, deselect “Pop-up beim Öffnen des Cases” in the “…” menu.</p>

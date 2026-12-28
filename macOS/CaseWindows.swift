@@ -67,6 +67,8 @@ final class CaseWindows {
         case .refresh(let key,let content):
             if let entry = entries.first(where: { $0.key == key }) { update(entry,content) }
         case .moved(let key,let previous,let content):
+            // A placement update may arrive after dismissal or during a fade.
+            guard entries.contains(where: { $0.key == key && $0.phase == .visible }) else {return}
             present(key,content,movingFrom:previous)
         case .close(let key,let outside): dismiss(key,outside:outside)
         }

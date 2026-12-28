@@ -71,7 +71,8 @@ enum CaseEvent: Equatable {
 // notifications. Manual dismissal and timeout never re-arm a still-open lid.
 struct CaseDetection {
     private struct Lid {
-        var counter: Int?
+        var transmitter: UUID?
+        var product: Int?
         var closed = false
         var shown: TimeInterval?
         var lastSignal: TimeInterval?
@@ -87,9 +88,7 @@ struct CaseDetection {
         }
     }
     private var lids: [String:Lid] = [:]
-    private var routing: [UUID:String] = [:]
     private(set) var pairs: [AccessoryPower.Pair] = []
-    private var initialized = false
     private let boot: TimeInterval
     static let duration: TimeInterval = 8
 
@@ -148,70 +147,44 @@ struct CaseDetection {
             let previous = old.first { $0.id == pair.id }
             var lid = lids[key] ?? Lid()
             let recentlySeen = now - (lid.lastSignal ?? -.infinity) < Self.duration
-            let recentCard = now - (lid.shown ?? -.infinity) < Self.duration
             lid.lastSeen = now
-            // Fallback for macOS versions that withhold manufacturer bytes.
-            // Never open a card just for a percentage or charging change.
-            let newCase = previous?.charge.chargingCase == nil && pair.charge.chargingCase != nil
-            let complete = pair.charge.left != nil && pair.charge.right != nil
-            let wasIncomplete = previous?.charge.left == nil || previous?.charge.right == nil
-            let newPair = pair.charge.chargingCase != nil && complete && wasIncomplete
-            if initialized && now-boot >= 1.2 && !recentlySeen && !recentCard && (newCase || newPair) {
-                lid.shown = now
-                lid.closed = false
-                lid.counter = nil
-                lid.outside = nil
-                events.append(.present(key,CaseContent(pair)))
-            } else if previous != pair {
+            // macOS may drop any power row between polls, including the case.
+            // A restored reading may update a card, never create or re-arm one.
+            if previous != pair {
                 let content = CaseContent(pair,supplement:recentlySeen && !lid.closed ? lid.supplemental : nil,
                                           outside:lid.position(at:now) ?? [])
                 events.append(.refresh(key,content))
             }
             lids[key] = lid
         }
-        // Keep only short-lived in-memory episode state for disappeared cases.
-        lids = lids.filter { now-$0.value.lastSeen < 90 }
-        routing = routing.filter { lids[$0.value] != nil }
-        initialized = true
+        // A closed case can stay silent for hours. Preserve its last lid
+        // state until the next report from that transmitter or session reset.
+        lids = lids.filter { $0.value.closed || now-$0.value.lastSeen < 90 }
         return events
     }
 
-    private func systemPair(for signal: CaseSignal, token: UUID, name:String?) -> AccessoryPower.Pair? {
+    private func systemPair(for signal: CaseSignal, token: UUID, name:String?, assigned:String?) -> AccessoryPower.Pair? {
         let valid = pairs.filter { $0.product == nil || $0.product == signal.product }
         if let direct = valid.first(where:{ $0.id == token.uuidString.lowercased() }) { return direct }
-        if let assigned = routing[token], let known = valid.first(where: { key(for:$0) == assigned }) {return known}
-        if let name, !name.isEmpty {
-            let matches = valid.filter { BluetoothReport.nameKey($0.name) == BluetoothReport.nameKey(name) }
-            if matches.count == 1 {return matches[0]}
-            // A different advertised name rules out a level-only match.
-            if matches.isEmpty {return nil}
-        }
-        // Do not identify a pair just because another device has the same model.
-        let consistent = valid.filter { item in
-            var shared = 0
-            for part in Charge.Part.allCases {
-                guard let a = item.charge[part], let b = signal.charge[part] else {continue}
-                if abs(a-b)>10 {return false}
-                shared += 1
-            }
-            return shared >= 2
-        }
-        return consistent.count == 1 ? consistent.first : nil
+        if let assigned, let known = valid.first(where: { key(for:$0) == assigned }) {return known}
+        // Similar battery levels alone cannot identify a nearby accessory.
+        guard let name, !name.isEmpty else {return nil}
+        let matches = valid.filter { BluetoothReport.nameKey($0.name) == BluetoothReport.nameKey(name) }
+        return matches.count == 1 ? matches.first : nil
     }
 
     mutating func radio(_ signal:CaseSignal, token:UUID, name:String?, strength:Int,
                         pairedNames:[String], now:TimeInterval) -> CaseEvent? {
-        let pair = systemPair(for:signal,token:token,name:name)
+        let assigned = lids.first { $0.value.transmitter == token && $0.value.product == signal.product }?.key
+        let pair = systemPair(for:signal,token:token,name:name,assigned:assigned)
         let key: String
         let content: CaseContent
         let closed=signal.hasLid && !signal.open
         if let pair {
             key = self.key(for:pair)
             content = CaseContent(pair,supplement:signal.charge,outside:signal.outside)
-        } else if let id = routing[token], closed {
-            return close(id,outside:signal.outside,now:now)
-        } else if let id=routing[token],let previous=lids[id],
-                  let label=previous.radioName, now-(previous.lastSignal ?? -.infinity)<90,
+        } else if let id=assigned, let previous=lids[id], let label=previous.radioName,
+                  previous.closed || now-(previous.lastSignal ?? -.infinity)<90,
                   (name ?? "").isEmpty || BluetoothReport.nameKey(name ?? "") == BluetoothReport.nameKey(label) {
             // Power rows can disappear as the last pod leaves the case.
             key=id
@@ -228,46 +201,56 @@ struct CaseDetection {
             content = CaseContent(name:name,charge:signal.charge,approximate:Set(Charge.Part.allCases),
                                   outside:signal.outside)
         }
-        guard closed || (strength >= -72 && strength < 0) else {return nil}
-        if routing.count >= 24 && routing[token] == nil {routing.removeAll(keepingCapacity:true)}
-        routing[token] = key
-        if closed {return close(key,outside:signal.outside,now:now)}
         var lid = lids[key] ?? Lid()
-        guard !lid.closed || signal.hasLid else {return nil}
+        guard now > (lid.lastSignal ?? -.infinity) else {return nil}
+        let sameSource = lid.transmitter == token && lid.product == signal.product
+        // A position-only report has no bearing on the hinge. In particular
+        // it must not clear an observed closure or transfer it to another case.
+        guard signal.hasLid || (!lid.closed && (lid.transmitter == nil || sameSource)) else {return nil}
+        if !sameSource {
+            lid = Lid()
+            if let assigned, assigned != key { lids[assigned] = nil }
+        }
+        let wasClosed = lid.closed
+        let before = lid.position(at:now)
         let age = now - (lid.shown ?? -.infinity)
-        let recent=now - (lid.lastSignal ?? -.infinity) < 90
-        let before=lid.position(at:now)
-        let first = lid.counter == nil || !recent
-        let changed = signal.hasLid && !first && lid.counter != signal.counter
-        let newEpisode = lid.closed || changed || (first && age > Self.duration)
-        // A confirmed close followed by an open is a real new gesture,
-        // including a quick reversal while the card is still on screen.
-        let present = signal.hasLid && newEpisode && now-boot >= 1.2 && (lid.closed || age > 0.65)
-        let moved = !lid.closed && now-boot >= 1.2 && before != nil && before != signal.outside
-        lid.closed = false
-        if signal.hasLid {lid.counter = signal.counter}
-        lid.outside=signal.outside
+        lid.transmitter = token
+        lid.product = signal.product
+        lid.radioName = content.name
         lid.lastSeen = now
         lid.lastSignal = now
+        lid.outside = signal.outside
+        lid.closed = closed
+        if closed {
+            lid.supplemental = nil
+            lid.shown = nil
+            // Bound retained closures even if paired identifiers rotate.
+            if !wasClosed {
+                let pending = lids.filter { $0.value.closed }
+                if pending.count >= 24, let oldest = pending.min(by: { $0.value.lastSeen < $1.value.lastSeen }) {
+                    lids[oldest.key] = nil
+                }
+            }
+            lids[key] = lid
+            let changed = before != signal.outside && (before != nil || !signal.outside.isEmpty)
+            return .close(key,outside:changed ? signal.outside : nil)
+        }
+
+        // Consume even a weak opening so that approaching an already open
+        // case later cannot cause a pop-up. Counters and silence are not edges.
+        guard strength >= -72 && strength < 0 else {
+            lid.supplemental = nil
+            lids[key] = lid
+            return nil
+        }
         lid.supplemental = signal.charge
-        lid.radioName = content.name
+        let present = wasClosed && signal.hasLid && signal.open && now-boot >= 1.2
+        let moved = age < Self.duration && before != nil && before != signal.outside
         if present || moved { lid.shown = now }
         lids[key] = lid
-        if moved,let before {return .moved(key,before,content)}
-        if present { return .present(key,content) }
-        if age <= Self.duration { return .refresh(key,content) }
+        if present {return .present(key,content)}
+        if moved, let before {return .moved(key,before,content)}
+        if age < Self.duration {return .refresh(key,content)}
         return nil
-    }
-
-    private mutating func close(_ key:String,outside:BudsOut,now:TimeInterval) -> CaseEvent {
-        var lid = lids[key] ?? Lid()
-        let changed=lid.outside != outside && (lid.outside != nil || !outside.isEmpty)
-        lid.outside=outside
-        lid.closed = true
-        lid.lastSeen = now
-        lid.lastSignal = now
-        lid.supplemental = nil
-        lids[key] = lid
-        return .close(key,outside:changed ? outside : nil)
     }
 }

@@ -133,6 +133,10 @@ final class CaseMonitor: NSObject {
         self.timer = timer
         radio = LidRadio(ready:{ [weak self] in
             guard let self, self.generation == session else {return}
+            // A Bluetooth restart ends the previous observation session.
+            let snapshot = self.detector.pairs
+            self.detector = CaseDetection(now:self.now)
+            _ = self.detector.system(snapshot,now:self.now)
             self.worker.async { [weak self] in
                 let names = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? [])
                     .filter { $0.deviceClassMajor == kBluetoothDeviceClassMajorAudio || $0.name?.localizedCaseInsensitiveContains("AirPods") == true }

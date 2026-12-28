@@ -31,7 +31,7 @@ import SwiftUI
         let baseline = logic.system([a,b],now:0.1)
         precondition(!baseline.contains(.present(a.id,CaseContent(a))))
         func accept(_ s:CaseSignal, _ t:Double) -> CaseEvent? {
-            logic.radio(s,token:device,name:nil,strength:-43,pairedNames:[],now:t)
+            logic.radio(s,token:device,name:a.name,strength:-43,pairedNames:[],now:t)
         }
         // Baseline suppression, first opening, unchanged low-level repeats, close and reopen.
         precondition(accept(closed,1) == .close("a"))
@@ -39,19 +39,21 @@ import SwiftUI
         for i in 1...60 {
             precondition(accept(open,2+Double(i)/5) != .present("a",CaseContent(a)))
         }
-        precondition(accept(next,15) == .present("a",CaseContent(a)))
+        precondition(accept(next,15) == nil)
         precondition(accept(closed,16) == .close("a") && accept(next,17) == .present("a",CaseContent(a)))
+        precondition(logic.radio(open,token:other,name:b.name,strength:-44,pairedNames:[],now:17.2) == nil)
+        precondition(logic.radio(closed,token:other,name:b.name,strength:-44,pairedNames:[],now:17.5) == .close("b"))
         precondition(logic.radio(open,token:other,name:b.name,strength:-44,pairedNames:[],now:18) == .present("b",CaseContent(b)))
         precondition(logic.radio(closed,token:other,name:nil,strength:-54,pairedNames:[],now:19) == .close("b"))
         precondition(accept(next,20) == .refresh("a",CaseContent(a)))
         var newBoot = CaseDetection(now:0)
         _ = newBoot.system([a],now:0)
-        precondition(newBoot.radio(open,token:device,name:nil,strength:-48,pairedNames:[],now:0.2) == nil)
-        precondition(newBoot.radio(open,token:device,name:nil,strength:-48,pairedNames:[],now:4) == nil)
+        precondition(newBoot.radio(open,token:device,name:a.name,strength:-48,pairedNames:[],now:0.2) == nil)
+        precondition(newBoot.radio(open,token:device,name:a.name,strength:-48,pairedNames:[],now:4) == nil)
         var fallback = CaseDetection(now:0)
         _ = fallback.system([],now:0)
-        precondition(fallback.system([a],now:3) == [.present("a",CaseContent(a))])
-        precondition(fallback.radio(open,token:device,name:nil,strength:-40,pairedNames:[],now:3.2) == .refresh("a",CaseContent(a)))
+        precondition(fallback.system([a],now:3) == [.refresh("a",CaseContent(a))])
+        precondition(fallback.radio(open,token:device,name:a.name,strength:-40,pairedNames:[],now:3.2) == nil)
         let charging = AccessoryPower.Pair(id:a.id,name:a.name,charge:Charge(left:95,right:88,chargingCase:74,charging:[.chargingCase]),address:nil,product:0x2014)
         precondition(fallback.system([charging],now:4) == [.refresh("a",CaseContent(charging))])
         precondition(fallback.system([charging],now:20).isEmpty)
@@ -62,6 +64,7 @@ import SwiftUI
         var noMatch = CaseDetection(now:0)
         precondition(noMatch.radio(open,token:device,name:"Unbekannt",strength:-30,pairedNames:[],now:4) == nil)
         precondition(noMatch.radio(open,token:device,name:a.name,strength:-83,pairedNames:[a.name],now:5) == nil)
+        precondition(noMatch.radio(closed,token:device,name:a.name,strength:-50,pairedNames:[a.name],now:5.5) != nil)
         let manual = noMatch.radio(open,token:device,name:a.name,strength:-50,pairedNames:[a.name],now:6)
         guard case .present(_,let rough)? = manual else { fatalError("Missing paired-name fallback") }
         precondition(rough.approximate.count == 3 && rough.charge.left == 90)
@@ -86,10 +89,62 @@ import SwiftUI
         precondition(noMatch.preview([],fallback:[CaseContent(a),CaseContent(duplicate)],now:11).count == 2)
         // A system power record can outlive a Bluetooth episode, including
         // the three-bit lid counter if the Mac missed eight openings.
-        precondition(accept(next,111) == .present("a",CaseContent(a)))
+        precondition(accept(next,111) == nil)
         precondition(accept(closed,111.1) == .close("a"))
         precondition(accept(next,111.2) == .present("a",CaseContent(a)))
         print("Case lid messages, wake baseline, repeated signals, two cases, level updates and ambiguity OK")
+    }
+
+    static func triggerTests() {
+        let token = UUID(), other = UUID()
+        let closed = CaseSignal.decode(sample(lid:0x39))!
+        let open = CaseSignal.decode(sample())!
+        let outside = CaseSignal.decode(sample(0x0b))!
+        var logic = CaseDetection(now:0)
+        _ = logic.system([a],now:0)
+        func send(_ signal:CaseSignal,_ time:Double,_ id:UUID, strength:Int = -40) -> CaseEvent? {
+            logic.radio(signal,token:id,name:a.name,strength:strength,pairedNames:[a.name],now:time)
+        }
+        // Recreate alternating incomplete three-second system polls, both
+        // before any radio report and after a confirmed closure.
+        for cycle in 0...1 {
+            let start = Double(cycle)*150
+            if cycle == 1 {precondition(send(closed,start,token) == .close("a"))}
+            for step in 1...40 {
+                var charge = a.charge
+                switch step%8 {
+                case 1: charge.chargingCase = nil
+                case 3: charge.left = nil
+                case 5: charge.right = nil
+                default: break
+                }
+                let row = AccessoryPower.Pair(id:a.id,name:a.name,charge:charge,address:nil,product:a.product)
+                let updates = logic.system(step%8 == 7 ? [] : [row],now:start+Double(step*3))
+                for event in updates {
+                    guard case .refresh = event else {fatalError("Power report triggered a card")}
+                }
+            }
+        }
+        _ = logic.system([],now:900)
+        precondition(send(outside,901,token) == nil)
+        guard case .present("a",_)? = send(open,902,token) else {fatalError("Lost closed case during idle")}
+        _ = logic.system([a],now:903)
+        precondition(send(closed,901,token) == nil) // delayed packet
+        precondition(send(open,920,token) == nil)
+        precondition(send(closed,921,token) == .close("a"))
+        precondition(send(open,922,other) == nil) // same name, different transmitter
+        precondition(send(open,923,token) == nil)
+        precondition(send(closed,924,token) == .close("a"))
+        precondition(send(open,925,token,strength:-80) == nil)
+        precondition(send(open,926,token) == nil) // returning into range
+        precondition(send(closed,927,token) == .close("a"))
+        precondition(send(open,928,token) == .present("a",CaseContent(a)))
+        var unknown = CaseDetection(now:0)
+        _ = unknown.system([a],now:0)
+        for (index,signal) in [closed,open].enumerated() {
+            precondition(unknown.radio(signal,token:other,name:nil,strength:-45,pairedNames:[],now:Double(index+2)) == nil)
+        }
+        print("No pop-ups from intermittent power rows, stale events, similar levels or transmitter changes")
     }
 
     static func positionTests() {
@@ -113,6 +168,7 @@ import SwiftUI
                            strength:-42,pairedNames:[],now:time)
         }
         func card(_ outside:BudsOut)->CaseContent {CaseContent(a,outside:outside)}
+        precondition(send(0x75,1,0x39) == .close("a"))
         precondition(send(0x75,2) == .present("a",card([])))
         precondition(send(0x51,2.1) == .moved("a",[],card(.left)))
         precondition(send(0x31,2.2) == .refresh("a",card(.left)))
@@ -122,7 +178,7 @@ import SwiftUI
         precondition(send(0x71,2.6) == .moved("a",.both,card(.right)))
         precondition(send(0x75,2.7) == .moved("a",.right,card([])))
         precondition(send(0x55,12)==nil)
-        precondition(send(0x11,13) == .moved("a",[],card(.right)))
+        precondition(send(0x11,13) == nil)
         precondition(send(0x71,13.1,0x39) == .close("a"))
         precondition(send(0x0b,13.2,0x39)==nil)
         precondition(send(0x71,13.3,0x32) == .present("a",card(.right)))
@@ -278,6 +334,8 @@ import SwiftUI
         let signal = CaseSignal.decode(sample())!
         let tokenA = UUID(), tokenB = UUID()
         for (pair,token) in [(a,tokenA),(b,tokenB)] {
+            let shut = CaseSignal.decode(sample(lid:0x39))!
+            windows.handle(detector.radio(shut,token:token,name:pair.name,strength:-40,pairedNames:[],now:2)!)
             let event = detector.radio(signal,token:token,name:pair.name,strength:-40,pairedNames:[],now:3)!
             windows.handle(event)
         }
@@ -299,6 +357,7 @@ import SwiftUI
         windows.handle(.present("b",two))
         windows.handle(detector.radio(CaseSignal.decode(sample(lid:0x39))!,token:tokenB,name:nil,
                                       strength:-45,pairedNames:[],now:4)!)
+        windows.handle(.moved("b",[],CaseContent(b,outside:.left)))
         if motion != nil {precondition(windows.phases == [.visible,.closing])}
         RunLoop.main.run(until:Date().addingTimeInterval(1.9))
         precondition(windows.count == 1 && windows.activeMotions[0]==nil)
@@ -319,6 +378,7 @@ import SwiftUI
         precondition(windows.count == 0)
         windows.present("a",one,duration:0.4)
         RunLoop.main.run(until:Date().addingTimeInterval(0.51))
+        windows.handle(.moved("a",[],CaseContent(a,outside:.right)))
         if motion != nil {precondition(windows.phases == [.fading] && windows.activeMotions[0]?.target != .closing)}
         RunLoop.main.run(until:Date().addingTimeInterval(0.4))
         precondition(windows.count == 0 && HAL.current == route)
@@ -329,6 +389,7 @@ import SwiftUI
         quiet.handle(.moved("a",[],left))
         precondition(quiet.activeMotions[0]==nil && quiet.activeCards==[left])
         quiet.handle(.close("a"))
+        quiet.handle(.moved("a",.left,one))
         precondition(quiet.count==0)
         if motion != nil {
             windows.present("a",one)
@@ -368,6 +429,11 @@ import SwiftUI
             RunLoop.main.run(until:Date().addingTimeInterval(0.9))
             precondition(windows.activeCards == [one] && HAL.current == route)
             windows.hideAll()
+            windows.handle(.moved("a",[],left))
+            precondition(windows.count == 0)
+            windows.present("a",one)
+            windows.present("b",two)
+            RunLoop.main.run(until:Date().addingTimeInterval(1.7))
             windows.handle(.moved("a",[],left))
             windows.handle(.moved("b",[],CaseContent(b,outside:.right)))
             let firstLift=windows.activeMotions[0]!
@@ -426,6 +492,7 @@ import SwiftUI
 
     @MainActor static func main() {
         signalTests()
+        triggerTests()
         positionTests()
         motionTests()
         liftTests()

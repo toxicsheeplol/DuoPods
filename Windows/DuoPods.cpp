@@ -568,7 +568,7 @@ void activate(int part) {
             L"3. Wähle das zweite Paar in DuoPods und klicke auf „Gemeinsam hören“. Der Ton aller Apps kann übertragen werden.\n\n"
             L"Die Lautsprecher schalten die Paare einzeln stumm. Die Regler reagieren auch auf das Mausrad. Gesten am Kopfhörer hängen vom Modell und Treiber ab.\n\n"
             L"Öffne jeweils nur ein Case in PC-Nähe. Klicke auf die Akkuringe des Paars und wähle das passende Signal. Die Werte sind Näherungen in 10er-Schritten. Ein grüner Blitz zeigt, welcher Akku lädt. Ein Strich bedeutet, dass ein Wert fehlt. Bei einem Signalwechsel bitte neu zuordnen.\n\n"
-            L"Öffne das Case neben dem PC. Das Pop-up erscheint für acht Sekunden. Unter „…“ kannst du die Anzeige testen und ein- oder ausschalten. „In der Nähe“ kennzeichnet ein Signal ohne eindeutige Zuordnung.\n\n"
+            L"Das Pop-up erscheint, wenn das zugeordnete Case zuerst „geschlossen“ und dann „offen“ meldet. Fehlt ein Signal, wähle „…“ → „Case-Pop-up anzeigen“. „In der Nähe“ kennzeichnet ein Signal ohne eindeutige Zuordnung.\n\n"
             L"Falls ein Paar fehlt, prüfe die Bluetooth-Verbindung. Nutze bei schlechter Qualität das PC-Mikrofon.",
             L"DuoPods · Hilfe",MB_OK|MB_ICONINFORMATION);
         inMenu=false;

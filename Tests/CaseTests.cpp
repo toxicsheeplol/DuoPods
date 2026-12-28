@@ -163,9 +163,14 @@ int main() {
     assert(at(1550,9)==Action::close);
     assert(at(1600,9)==Action::none);
     assert(at(1800,2)==Action::show);
-    assert(events.receive(second,2000)==Action::show);
+    assert(events.receive(second,2000)==Action::none); // first sight of another open pair
+    Signal secondClosed=second;
+    secondClosed.time=2010;secondClosed.lid=9;
+    assert(events.receive(secondClosed,2010)==Action::close);
+    Signal secondOpen=second;secondOpen.time=2020;
+    assert(events.receive(secondOpen,2020)==Action::show);
     assert(at(2100,2)==Action::refresh);
-    assert(at(2200,3)!=Action::show); // no duplicate during debounce
+    assert(at(2200,3)==Action::refresh); // counter changed without a close
     assert(at(2700,3)==Action::refresh);
     assert(events.receive(first,2701)==Action::none); // cached sample
     assert(at(2699,11)==Action::none); // out-of-order close
@@ -174,9 +179,9 @@ int main() {
     for(uint64_t t=4100;t<12000;t+=100) assert(at(t,4)==Action::refresh);
     assert(at(12000,4)==Action::none);
     assert(at(27000,4)==Action::none);
-    assert(at(28000,5)==Action::show); // missing close packet
-    assert(at(30000,7)==Action::show);
-    assert(at(31000,0)==Action::show); // counter wraps
+    assert(at(28000,5)==Action::none); // missing close packet
+    assert(at(30000,7)==Action::none);
+    assert(at(31000,0)==Action::none); // counter wraps
     first.time=32000;first.lid=1;
     assert(events.receive(first,36000)==Action::none); // stale
     events.reset(37000);
@@ -195,7 +200,7 @@ int main() {
     assert(!inbox.put(fast));
     auto batch=inbox.take();
     assert(batch.size()==3 && inbox.take().empty());
-    assert(events.receive(batch[0],44100)==Action::show);
+    assert(events.receive(batch[0],44100)==Action::none);
     assert(events.receive(batch[1],44100)==Action::close);
     assert(events.receive(batch[2],44100)==Action::show);
     for(int i=0;i<120;++i) {
@@ -207,6 +212,8 @@ int main() {
     positions.reset(0);
     Signal pod{15,0x14,-39,sample,2000,1,0};
     int from=-1;
+    Signal docked=pod;docked.lid=9;docked.time=1500;
+    assert(positions.receive(docked,1500)==Action::close);
     assert(positions.receive(pod,2000,&from)==Action::show);
     for(int state:{1,3,2,0}) {
         pod.time+=60;
@@ -226,11 +233,27 @@ int main() {
     pod.time=11000;
     assert(positions.receive(pod,11000)==Action::none);
     pod.time=11100;pod.outside=3;pod.lid=-1;
-    assert(positions.receive(pod,11100,&from)==Action::move && from==0);
+    assert(positions.receive(pod,11100,&from)==Action::none);
     pod.time=11200;pod.outside=1;pod.lid=9;
     assert(positions.receive(pod,11200)==Action::close);
     pod.time=11300;pod.lid=-1;pod.outside=3;
     assert(positions.receive(pod,11300)==Action::none);
+    // A closure only belongs to the same address/model. Long silence or
+    // a change in signal strength cannot replay an already consumed opening.
+    pod.time=300000;pod.lid=2;pod.outside=0;
+    auto different=pod;different.address=16;
+    assert(positions.receive(different,300000)==Action::none);
+    different=pod;different.kind=0x0e;
+    assert(positions.receive(different,300000)==Action::none);
+    assert(positions.receive(pod,300000)==Action::show);
+    pod.time=600000;
+    assert(positions.receive(pod,600000)==Action::none);
+    pod.time=600100;pod.lid=10;
+    assert(positions.receive(pod,600100)==Action::close);
+    pod.time=600200;pod.lid=3;pod.strength=-80;
+    assert(positions.receive(pod,600200)==Action::none);
+    pod.time=600300;pod.strength=-35;
+    assert(positions.receive(pod,600300)==Action::none);
     std::puts("Positions, all charge flags, inbox order, timer and stale lid packets OK");
     Nearby nearby;
     nearby.put(first);
@@ -240,12 +263,14 @@ int main() {
     const auto proOnly=[](bool isPro){return isPro;};
     assert(openCaseTitle(second,links,2000,noPair).empty());
     assert(openCaseTitle(second,links,2000,proOnly)==L"AirPods Pro 2 · In der Nähe");
+    assert(openCaseTitle(second,links,2000,proOnly,true).empty());
     assert(openCaseTitle(second,links,4501,proOnly).empty());
     second.strength=-59;
     assert(openCaseTitle(second,links,2000,proOnly).empty());
     assert(links.assign(L"output-1",second,L"AirPods Pro",0));
     assert(links.confirmedName(second)==L"AirPods Pro");
     assert(openCaseTitle(second,links,2000,noPair)==L"AirPods Pro");
+    assert(openCaseTitle(second,links,2000,noPair,true)==L"AirPods Pro");
     second.strength=-75;
     assert(openCaseTitle(second,links,2000,proOnly).empty());
     second.strength=-40;

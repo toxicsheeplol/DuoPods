@@ -378,7 +378,7 @@ struct Panel: View {
             tip("airpodspro","AirPods verbinden","Verbinde beide Paare in den Bluetooth-Einstellungen. Klicke auf den Gerätenamen, um die Auswahl zu ändern.")
             tip("waveform","Gemeinsam hören","Wähle in deiner Musik- oder Video-App die Systemausgabe. Prüfe beide Lautstärken und klicke auf „Gemeinsam hören“.")
             tip("battery.75","Akkustände prüfen","Ein Blitz zeigt, welcher Akku lädt. Ein Strich steht für einen fehlenden Wert. Öffne das Case und wähle „…“ → „Akkustände aktualisieren“.")
-            tip("rectangle.on.rectangle","Case-Pop-up","Öffne das Case neben dem Mac. Unter „…“ kannst du die Karte aufrufen oder die Automatik ausschalten.")
+            tip("rectangle.on.rectangle","Case-Pop-up","Das Case muss erst „geschlossen“, dann „offen“ melden. Unter „…“ kannst du die Karte auch selbst aufrufen.")
             tip("speaker.wave.2.fill","Lautstärke ändern","Ziehe den Regler oder klicke auf den Lautsprecher zum Stummschalten. Bei AirPods Pro 2 und 3 kannst du auch am Stiel wischen, bei Max die Krone drehen.")
         }
         .padding(17).modifier(Shelf(colors:colors)).padding(.top,20)
